@@ -181,7 +181,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <p class="lede">What the server keeps in its one SQLite file, how the tables point at each other, and what a phone keeps of it.</p>
   <dl class="facts">
     <div><dt>File</dt><dd><code>/data/taskly.db</code> (<code>~/taskly/data</code> on the VM)</dd></div>
-    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 10</code></dd></div>
+    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 11</code></dd></div>
     <div><dt>Journal</dt><dd><code>journal_mode = WAL</code></dd></div>
     <div><dt>Foreign keys</dt><dd><code>ON</code>, set on every connection</dd></div>
     <div><dt>Times</dt><dd><code>2026-09-28T12:00:00Z</code>: UTC text, set by SQLite</dd></div>
@@ -202,7 +202,8 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
         <button type="button" data-version="7" aria-pressed="false">7 · times</button>
         <button type="button" data-version="8" aria-pressed="false">8 · notes</button>
         <button type="button" data-version="9" aria-pressed="false">9 · repeats</button>
-        <button type="button" data-version="10" aria-pressed="true">10 · stars</button>
+        <button type="button" data-version="10" aria-pressed="false">10 · stars</button>
+        <button type="button" data-version="11" aria-pressed="true">11 · checklists</button>
       </div>
     </div>
     <p class="version-note" id="version-note"></p>
@@ -308,6 +309,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
         <div class="row" style="--d:2"><code class="k">"notes"</code><p class="v"><button type="button" class="src" data-col="tasks.notes">tasks.notes</button>: plain text, or null</p></div>
         <div class="row" style="--d:2"><code class="k">"repeat"</code><p class="v"><button type="button" class="src" data-col="tasks.repeat">tasks.repeat</button>: a rule like "FREQ=WEEKLY;BYDAY=MO", or null</p></div>
         <div class="row" style="--d:2"><code class="k">"starred"</code><p class="v"><button type="button" class="src" data-col="tasks.starred">tasks.starred</button> as true or false</p></div>
+        <div class="row" style="--d:2"><code class="k">"checklist"</code><p class="v"><button type="button" class="src" data-col="tasks.checklist">tasks.checklist</button> as <code>[{ id, text, done }]</code>, or [] for none</p></div>
         <div class="row" style="--d:2"><code class="k">"created_by", "done_by"</code><p class="v"><button type="button" class="src" data-col="tasks.created_by">tasks.created_by</button>, <button type="button" class="src" data-col="tasks.done_by">tasks.done_by</button> as usernames, or null</p></div>
         <div class="row" style="--d:2"><code class="k">"created_at", "updated_at"</code><p class="v"><button type="button" class="src" data-col="tasks.created_at">tasks.created_at</button>, <button type="button" class="src" data-col="tasks.updated_at">tasks.updated_at</button></p></div>
       </div>
@@ -329,8 +331,8 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
           <dt><code>queue</code></dt>
           <dd>Task changes not sent yet, keyed by <code>seq</code> (auto-increment, so they go out in the order they were made): <code>{ seq, method, path, body, queuedAt }</code>.
             <ul class="calls">
-              <li><code>POST /api/tasks</code> with <code>{ id, list_id, title, due_date?, due_time?, due_zone?, notes?, starred? }</code></li>
-              <li><code>PATCH /api/tasks/{id}</code> with <code>{ title?, status?, due_date?, due_time?, due_zone?, repeat?, notes?, starred? }</code>, where <code>due_date</code> replaces the due date with its time (the picker sends <code>repeat</code> with them), <code>due_date: null</code> removes it and its repeat, and <code>notes: null</code> or <code>repeat: null</code> removes those (<code>starred: null</code> leaves the star) (pages from before statuses sent <code>{ title?, done? }</code>, still accepted). Finishing a repeating task adds <code>next_id</code>, the next task's id, made on the phone, and <code>finished_on</code>, the day it was finished there.</li>
+              <li><code>POST /api/tasks</code> with <code>{ id, list_id, title, due_date?, due_time?, due_zone?, notes?, starred?, checklist? }</code></li>
+              <li><code>PATCH /api/tasks/{id}</code> with <code>{ title?, status?, due_date?, due_time?, due_zone?, repeat?, notes?, starred?, checklist?, check? }</code>, where <code>checklist</code> replaces the steps and <code>check: { id, done }</code> ticks one (which can move the status, as the server does), where <code>due_date</code> replaces the due date with its time (the picker sends <code>repeat</code> with them), <code>due_date: null</code> removes it and its repeat, and <code>notes: null</code> or <code>repeat: null</code> removes those (<code>starred: null</code> leaves the star) (pages from before statuses sent <code>{ title?, done? }</code>, still accepted). Finishing a repeating task adds <code>next_id</code>, the next task's id, made on the phone, and <code>finished_on</code>, the day it was finished there.</li>
               <li><code>DELETE /api/tasks/{id}</code></li>
             </ul>
           </dd>
@@ -379,14 +381,14 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <textarea id="svg-out" readonly hidden aria-label="The diagram as SVG"></textarea>
 </section>
 
-<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 10, October 2026.</footer>
+<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 11, November 2026.</footer>
 </main>
 
 <script id="model">
 // The schema as data. The page and docs/data-model.svg are both drawn from it.
 // since/until: the schema versions (PRAGMA user_version) a table, column or reference exists in.
 const MODEL = {
-  version: 10,
+  version: 11,
   // From schema 4 the OAuth tables need a band below the others.
   canvas: { width: 1160, height: 700, tall: { since: 4, height: 1210 } },
   versions: {
@@ -399,7 +401,8 @@ const MODEL = {
     7: { text: "A due date can have a time (an appointment): `tasks.due_time` in `tasks.due_zone`, the time zone it was set in, so it is the same moment for everyone." },
     8: { text: "Tasks can have notes: `tasks.notes`, plain text (links, details) or NULL. Existing tasks have none." },
     9: { text: "Tasks with a due date can repeat: `tasks.repeat`, a rule like `FREQ=WEEKLY;BYDAY=MO` or NULL. Finishing one makes the next. Existing tasks don't repeat." },
-    10: { text: "Tasks can be starred, the current schema: `tasks.starred`, 0 or 1, shared by the list. Open starred tasks sort above all others. Existing tasks aren't starred." },
+    10: { text: "Tasks can be starred: `tasks.starred`, 0 or 1, shared by the list. Open starred tasks sort above all others. Existing tasks aren't starred." },
+    11: { text: "Tasks can have a checklist, the current schema: `tasks.checklist`, a JSON array of steps or NULL. Ticking a step moves the task along the board. Existing tasks have none." },
   },
   tables: [
     {
@@ -491,6 +494,7 @@ const MODEL = {
         { name: "notes", since: 8, sql: "TEXT CHECK (notes IS NULL OR notes <> '')", note: "Plain text, up to 2000 characters, trimmed, line breaks kept; the page shows web addresses in it as links. NULL: no notes, never an empty string." },
         { name: "repeat", since: 9, sql: "TEXT CHECK (repeat IS NULL OR (due_date IS NOT NULL AND repeat GLOB 'FREQ=*'))", note: "How it repeats from its due date: a small part of iCalendar's RRULE (`FREQ`, `INTERVAL`, `BYDAY`, `BYMONTH`, `BYMONTHDAY`) plus `FROM=DONE`, counted from the day it's finished (`taskly/repeats.py`). Stored canonical, with the parts left out taken from the due date. Needs a `due_date`; removing it stops the repeat. NULL: it doesn't repeat." },
         { name: "starred", since: 10, sql: "INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1))", note: "The list's star, shared by everyone on it; the API sends true or false. Open starred tasks sort above all others, overdue ones too, and lead the Today screen. Finishing keeps it." },
+        { name: "checklist", since: 11, sql: "TEXT CHECK (checklist IS NULL OR (json_valid(checklist) AND json_type(checklist) = 'array' AND json_array_length(checklist) > 0))", note: "Its steps, in order: a JSON array of `{id, text, done}` (ids made by the page, up to 50 steps of 200 characters). NULL: no checklist, never `[]`. Ticking a step moves the task (`taskly/checklist.py`): the first tick on a new one starts it, the last finishes it, unticking a complete one reopens it; editing the steps never does. A repeating task's next one gets the steps unticked." },
       ],
       indexes: [{ name: "tasks_list_id", on: "list_id" }],
       rules: [
