@@ -105,6 +105,74 @@ def test_a_star_is_set_kept_and_removed(conn, maria, groceries):
     assert tasks.create_task(conn, new_id(), groceries, "Eggs", maria["id"], starred=True)[0]["starred"] is True
 
 
+def chapters(*ticks: bool) -> list[dict]:
+    return [{"id": f"00000000-0000-0000-0000-00000000000{n}", "text": f"Chapter {n}", "done": done}
+            for n, done in enumerate(ticks, start=1)]
+
+
+def item_id(n: int) -> str:
+    return f"00000000-0000-0000-0000-00000000000{n}"
+
+
+def test_a_checklist_is_set_kept_and_removed(conn, maria, groceries):
+    task, _ = tasks.create_task(conn, new_id(), groceries, "Study for the test", maria["id"], checklist=chapters(False, False))
+    assert task["checklist"] == chapters(False, False)
+    assert tasks.create_task(conn, new_id(), groceries, "Milk", maria["id"])[0]["checklist"] == []
+    # Other changes leave it alone.
+    kept = tasks.update_task(conn, task["id"], maria["id"], title="Study", notes="x", due_date="2026-11-20", starred=True)
+    assert kept["checklist"] == chapters(False, False)
+    replaced = tasks.update_task(conn, task["id"], maria["id"], checklist=chapters(True, False, False))
+    # Editing the items never moves the status, even with something ticked.
+    assert (replaced["checklist"], replaced["status"]) == (chapters(True, False, False), "new")
+    assert tasks.update_task(conn, task["id"], maria["id"], checklist=[])["checklist"] == []
+    tasks.update_task(conn, task["id"], maria["id"], checklist=chapters(False))
+    assert tasks.update_task(conn, task["id"], maria["id"], checklist=None)["checklist"] == []
+
+
+def test_ticking_moves_the_task_along_the_board(conn, maria, tom, groceries):
+    task, _ = tasks.create_task(conn, new_id(), groceries, "Study for the test", maria["id"], checklist=chapters(False, False))
+
+    first = tasks.update_task(conn, task["id"], tom["id"], check=(item_id(1), True))
+    assert (first["checklist"], first["status"]) == (chapters(True, False), "progress")
+    last = tasks.update_task(conn, task["id"], tom["id"], check=(item_id(2), True))
+    assert (last["status"], last["done_by"]) == ("done", "tom")
+    reopened = tasks.update_task(conn, task["id"], maria["id"], check=(item_id(2), False))
+    assert (reopened["status"], reopened["done_by"]) == ("progress", None)
+    assert tasks.update_task(conn, task["id"], maria["id"], check=(item_id(1), False))["status"] == "progress"
+
+
+def test_a_status_given_with_a_tick_wins(conn, maria, groceries):
+    task, _ = tasks.create_task(conn, new_id(), groceries, "Study", maria["id"], checklist=chapters(False))
+    assert tasks.update_task(conn, task["id"], maria["id"], check=(item_id(1), True), status="progress")["status"] == "progress"
+
+
+def test_finishing_by_hand_leaves_the_items(conn, maria, groceries):
+    task, _ = tasks.create_task(conn, new_id(), groceries, "Study", maria["id"], checklist=chapters(True, False, False))
+    done = tasks.update_task(conn, task["id"], maria["id"], status="done")
+    assert (done["status"], done["checklist"]) == ("done", chapters(True, False, False))
+    # Ticking more of a task finished by hand leaves it finished.
+    assert tasks.update_task(conn, task["id"], maria["id"], check=(item_id(2), True))["status"] == "done"
+    assert tasks.update_task(conn, task["id"], maria["id"], check=(item_id(3), True))["status"] == "done"
+
+
+def test_ticking_an_item_that_is_gone(conn, maria, groceries):
+    task, _ = tasks.create_task(conn, new_id(), groceries, "Study", maria["id"], checklist=chapters(False))
+    with pytest.raises(tasks.NoItem):
+        tasks.update_task(conn, task["id"], maria["id"], title="Renamed", check=(item_id(9), True))
+    assert tasks.get_task(conn, task["id"])["title"] == "Study"  # nothing of that change was kept
+
+
+def test_the_last_tick_on_a_repeating_task_makes_the_next_unticked(conn, maria, groceries):
+    task, _ = tasks.create_task(conn, new_id(), groceries, "Weekly review", maria["id"], "2026-11-16",
+                                repeat="FREQ=WEEKLY", checklist=chapters(True, False))
+    next_id = new_id()
+    done = tasks.update_task(conn, task["id"], maria["id"], check=(item_id(2), True), next_id=next_id,
+                             finished_on="2026-11-16")
+    assert (done["status"], done["checklist"]) == ("done", chapters(True, True))
+    made = tasks.get_task(conn, next_id)
+    assert (made["due_date"], made["status"], made["checklist"]) == ("2026-11-23", "new", chapters(False, False))
+
+
 def test_finishing_a_repeating_task_makes_the_next(conn, maria, tom, groceries):
     task, _ = tasks.create_task(conn, new_id(), groceries, "Bins", maria["id"], "2026-10-19", "07:30", "Europe/Madrid",
                                 notes="Both of them", repeat="FREQ=WEEKLY", starred=True)

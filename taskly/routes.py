@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import AfterValidator, BaseModel, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from . import lists, repeats, snapshot, tasks, users
 from .auth import CurrentUser
@@ -43,6 +43,34 @@ DueZone = Annotated[str, StringConstraints(max_length=64, pattern=r"^[A-Za-z][A-
 Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 # How a task repeats (repeats.py), like "FREQ=WEEKLY;BYDAY=MO", made canonical. "" is no repeat.
 Repeat = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200), AfterValidator(repeats.canonical)]
+# One step of a task's checklist (checklist.py).
+ItemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+CHECKLIST_MAX = 50
+
+
+class ChecklistItem(BaseModel):
+    id: UUID  # made by the page, so a tick names its item whatever else changed
+    text: ItemText
+    done: bool = False
+
+
+def _distinct_ids(items: list[ChecklistItem]) -> list[ChecklistItem]:
+    if len({item.id for item in items}) != len(items):
+        raise ValueError("each checklist item needs its own id")
+    return items
+
+
+Checklist = Annotated[list[ChecklistItem], Field(max_length=CHECKLIST_MAX), AfterValidator(_distinct_ids)]
+
+
+def stored_checklist(items: list[ChecklistItem] | None) -> list[dict]:
+    return [{"id": str(item.id), "text": item.text, "done": item.done} for item in items or []]
+
+
+class Check(BaseModel):
+    """Tick (done: true) or untick one checklist item."""
+    id: UUID
+    done: bool
 
 
 def due_problem(sent: set[str], due_date: str | None, due_time: str | None, due_zone: str | None) -> str | None:
@@ -95,13 +123,18 @@ class TaskCreate(DueRepeat):
     title: Title
     notes: Notes | None = None
     starred: bool = False
+    checklist: Checklist | None = None
 
 
-class TaskUpdate(Due):  # due_date, notes or repeat: null removes it (and the date's time); left out, it stays
+class TaskUpdate(Due):  # due_date, notes, repeat or checklist: null removes it (and the date's time); left out, it stays
     title: Title | None = None
     notes: Notes | None = None  # "" removes them too
     repeat: Repeat | None = None  # "" removes it too, and so does removing the due date
     starred: bool | None = None  # null or left out: the star stays
+    checklist: Checklist | None = None  # replaces the items; [] removes them too. Never moves the status.
+    # Ticks or unticks one item, which can move the status (checklist.status_after_check) unless
+    # status or done is in the same body.
+    check: Check | None = None
     done: bool | None = None  # what pages before the board send; status wins if both are given
     status: Literal["new", "progress", "done"] | None = None
     # When this change finishes a repeating task: the next one's id (made by the page, so its copy
@@ -196,7 +229,7 @@ def create_task(body: TaskCreate, response: Response, user: CurrentUser, conn: C
     try:
         task, created = tasks.create_task(conn, str(body.id), str(body.list_id), body.title, user["id"],
                                           body.due_date, body.due_time, body.due_zone, body.notes, body.repeat,
-                                          body.starred)
+                                          body.starred, stored_checklist(body.checklist))
     except sqlite3.IntegrityError:  # the list was deleted since the role check
         raise HTTPException(status_code=404, detail="No such list") from None
     if task["list_id"] != str(body.list_id):
@@ -212,12 +245,17 @@ def update_task(task_id: UUID, body: TaskUpdate, user: CurrentUser, conn: Conn) 
     due_date = body.due_date if "due_date" in body.model_fields_set else tasks.KEEP
     notes = body.notes if "notes" in body.model_fields_set else tasks.KEEP
     repeat = body.repeat if "repeat" in body.model_fields_set else tasks.KEEP
+    checklist = stored_checklist(body.checklist) if "checklist" in body.model_fields_set else tasks.KEEP
+    check = (str(body.check.id), body.check.done) if body.check else None
     try:
         task = tasks.update_task(conn, str(task_id), user["id"], title=body.title, done=body.done, status=body.status,
                                  due_date=due_date, due_time=body.due_time, due_zone=body.due_zone, notes=notes,
-                                 repeat=repeat, starred=body.starred, next_id=body.next_id and str(body.next_id), finished_on=body.finished_on)
+                                 repeat=repeat, starred=body.starred, checklist=checklist, check=check,
+                                 next_id=body.next_id and str(body.next_id), finished_on=body.finished_on)
     except tasks.NoDueDate as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
+    except tasks.NoItem:  # removed meanwhile, maybe on another device: the page drops the tick
+        raise HTTPException(status_code=404, detail="No such checklist item") from None
     except tasks.IdTaken:
         raise HTTPException(status_code=409, detail="That task id is already used") from None
     if task is None:  # deleted since task_for

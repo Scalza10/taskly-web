@@ -299,6 +299,32 @@ def test_migration_10_stars_nothing(tmp_path, monkeypatch):
     assert rows(path, "SELECT starred FROM tasks") == [{"starred": 1}]
 
 
+def test_migration_11_adds_no_checklists(tmp_path, monkeypatch):
+    path = str(tmp_path / "taskly.db")
+    migrate_to(path, 10, monkeypatch)
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            INSERT INTO users (username, password_hash) VALUES ('maria', 'x');
+            INSERT INTO lists (id, name, owner_id) VALUES ('l1', 'School', 1);
+            INSERT INTO tasks (id, list_id, title) VALUES ('t1', 'l1', 'Study for the test');
+        """)
+
+    assert db.migrate(path) == len(db.MIGRATIONS)
+
+    assert rows(path, "SELECT id, checklist FROM tasks") == [{"id": "t1", "checklist": None}]
+    items = '[{"id": "a", "text": "Chapter 1", "done": false}]'
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE tasks SET checklist = ? WHERE id = 't1'", (items,))
+        for refused in ["'[]'", "''", "'not json'", "'{}'", "'3'"]:  # no checklist is NULL; else a JSON array
+            try:
+                conn.execute(f"UPDATE tasks SET checklist = {refused} WHERE id = 't1'")
+            except (sqlite3.IntegrityError, sqlite3.OperationalError):  # json_type of bad JSON is an error
+                pass
+            else:
+                raise AssertionError(f"should be refused: {refused}")
+    assert rows(path, "SELECT checklist FROM tasks") == [{"checklist": items}]
+
+
 def test_deleting_a_list_deletes_its_tasks_and_members(tmp_path):
     path = str(tmp_path / "taskly.db")
     db.migrate(path)

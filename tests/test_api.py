@@ -214,6 +214,55 @@ def test_stars(client):
     assert new_task(client, made["id"], "Bread")["starred"] is False
 
 
+def test_checklists(client):
+    made = new_list(client)
+    one, two = str(uuid.uuid4()), str(uuid.uuid4())
+    items = [{"id": one, "text": "  Chapter 1 "}, {"id": two, "text": "Chapter 2"}]
+    body = {"id": str(uuid.uuid4()), "list_id": made["id"], "title": "Study for the test", "checklist": items}
+    response = client.post("/api/tasks", json=body)
+    assert response.status_code == 201
+    unticked = [{"id": one, "text": "Chapter 1", "done": False}, {"id": two, "text": "Chapter 2", "done": False}]
+    assert response.json()["checklist"] == unticked  # trimmed, unticked unless said
+    path = f"/api/tasks/{body['id']}"
+    # A page from before checklists leaves it alone, whatever it changes.
+    for change in [{"title": "Study"}, {"notes": "Room 4"}, {"due_date": "2026-11-20"}, {"starred": True},
+                   {"status": "progress"}, {"status": "new"}, {"done": False}]:
+        assert client.patch(path, json=change).json()["checklist"] == unticked, change
+    # Ticking moves it along the board: the first tick starts it, the last finishes it.
+    first = client.patch(path, json={"check": {"id": one, "done": True}}).json()
+    assert (first["status"], first["checklist"][0]["done"]) == ("progress", True)
+    assert client.patch(path, json={"check": {"id": two, "done": True}}).json()["status"] == "done"
+    assert client.patch(path, json={"check": {"id": two, "done": False}}).json()["status"] == "progress"
+    # A tick on an item that's gone is dropped by the page: a 404, nothing changed.
+    gone = client.patch(path, json={"check": {"id": str(uuid.uuid4()), "done": True}})
+    assert (gone.status_code, gone.json()["detail"]) == (404, "No such checklist item")
+    # Editing replaces the items; [] or null removes them.
+    edited = client.patch(path, json={"checklist": [{"id": two, "text": "Chapter 2", "done": True}]}).json()
+    assert (edited["checklist"], edited["status"]) == ([{"id": two, "text": "Chapter 2", "done": True}], "progress")
+    assert sync(client)["lists"][0]["tasks"][0]["checklist"] == edited["checklist"]
+    assert client.patch(path, json={"checklist": []}).json()["checklist"] == []
+    client.patch(path, json={"checklist": items})
+    assert client.patch(path, json={"checklist": None}).json()["checklist"] == []
+    assert new_task(client, made["id"], "Eggs")["checklist"] == []
+
+
+def test_checklists_are_checked(client):
+    made = new_list(client)
+    task = new_task(client, made["id"])
+    path = f"/api/tasks/{task['id']}"
+    same = str(uuid.uuid4())
+    for wrong in [[{"id": "x", "text": "a"}], [{"id": same, "text": "  "}], [{"id": same, "text": "x" * 201}],
+                  [{"id": same, "text": "a"}, {"id": same, "text": "b"}], "Chapter 1", [7],
+                  [{"id": str(uuid.uuid4()), "text": "a"} for _ in range(51)]]:
+        assert client.patch(path, json={"checklist": wrong}).status_code == 422, wrong
+        created = client.post("/api/tasks", json={"id": str(uuid.uuid4()), "list_id": made["id"], "title": "x", "checklist": wrong})
+        assert created.status_code == 422, wrong
+    for wrong in [{"id": same}, {"done": True}, {"id": "x", "done": True}, True]:
+        assert client.patch(path, json={"check": wrong}).status_code == 422, wrong
+    fifty = [{"id": str(uuid.uuid4()), "text": "a"} for _ in range(50)]
+    assert client.patch(path, json={"checklist": fifty}).status_code == 200
+
+
 def test_repeats(client):
     made = new_list(client)
     body = {"id": str(uuid.uuid4()), "list_id": made["id"], "title": "Bins", "due_date": "2026-10-19", "repeat": " freq=weekly "}

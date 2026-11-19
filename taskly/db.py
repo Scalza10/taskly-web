@@ -162,6 +162,12 @@ MIGRATIONS = [
     """
     ALTER TABLE tasks ADD COLUMN starred INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1));
     """,
+    # 11: a checklist per task (checklist.py): a JSON array of {id, text, done}, ticked off one by one.
+    # No checklist is NULL, never '[]'.
+    """
+    ALTER TABLE tasks ADD COLUMN checklist TEXT CHECK (checklist IS NULL OR (json_valid(checklist)
+        AND json_type(checklist) = 'array' AND json_array_length(checklist) > 0));
+    """,
 ]
 
 

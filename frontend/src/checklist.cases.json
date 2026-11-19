@@ -1,0 +1,17 @@
+[
+  { "why": "the first tick on a new task starts it", "before": [false, false, false], "after": [true, false, false], "status": "new", "next": "progress" },
+  { "why": "a tick that isn't the first on a new task starts it too", "before": [true, false, false], "after": [true, true, false], "status": "new", "next": "progress" },
+  { "why": "a tick on a task in progress keeps it there", "before": [true, false, false], "after": [true, true, false], "status": "progress", "next": null },
+  { "why": "the last tick finishes it", "before": [true, true, false], "after": [true, true, true], "status": "progress", "next": "done" },
+  { "why": "the only item ticked on a new task finishes it", "before": [false], "after": [true], "status": "new", "next": "done" },
+  { "why": "unticking a finished task's complete checklist reopens it in progress", "before": [true, true, true], "after": [true, false, true], "status": "done", "next": "progress" },
+  { "why": "unticking the last ticked item of a finished task reopens it as new", "before": [true], "after": [false], "status": "done", "next": "new" },
+  { "why": "a task finished by hand stays finished when another item is ticked", "before": [true, false, false], "after": [true, true, false], "status": "done", "next": null },
+  { "why": "a task finished by hand stays finished when its last item is ticked", "before": [true, true, false], "after": [true, true, true], "status": "done", "next": null },
+  { "why": "a task finished by hand stays finished when an item is unticked", "before": [true, true, false], "after": [true, false, false], "status": "done", "next": null },
+  { "why": "unticking on a task in progress keeps it there", "before": [true, false], "after": [false, false], "status": "progress", "next": null },
+  { "why": "unticking a complete checklist on a task moved back by hand leaves it", "before": [true, true], "after": [true, false], "status": "progress", "next": null },
+  { "why": "unticking on a new task leaves it new", "before": [true, false], "after": [false, false], "status": "new", "next": null },
+  { "why": "ticking an item already ticked changes nothing", "before": [true, false], "after": [true, false], "status": "new", "next": null },
+  { "why": "the last tick finishes a task that is still new", "before": [true, false], "after": [true, true], "status": "new", "next": "done" }
+]
