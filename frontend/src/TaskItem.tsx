@@ -4,21 +4,24 @@
 // calendar chip its due date and time (on an open task without one, just the calendar; a repeating
 // one adds the repeat mark) and opens the due date picker, the notes button opens the notes (on an
 // open task without any, adds them), the star stars it (on a done task, shown only if starred), the
-// timer button (open tasks) focuses on it on the Focus screen, × deletes. One editor opens at a time. On Today it names its list (listName), in its
+// timer button (open tasks) focuses on it on the Focus screen, × deletes. The checklist button shows
+// how much of its checklist is ticked (a bar and 2/5; on an open task without one, just the icon) and
+// opens it (TaskChecklist.tsx). One editor opens at a time. On Today it names its list (listName), in its
 // labels too, as two lists can each have an "Eggs". A task opened from search scrolls into view
 // and lights up for a moment (found).
-import { CalendarDays, CalendarPlus, Check, NotebookPen, NotebookText, Repeat, Star, Timer, X } from "lucide-react";
+import { CalendarDays, CalendarPlus, Check, ListChecks, NotebookPen, NotebookText, Repeat, Star, Timer, X } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { Task } from "./api";
 import { deviceZone, dueInput, dueOf, localDay, type DueInput } from "./due";
 import { DuePicker } from "./DuePicker";
 import { describeRule } from "./repeat";
 import { NotesEditor, NotesText } from "./TaskNotes";
+import { ChecklistEditor, ProgressBar } from "./TaskChecklist";
 import { stage, statusChange } from "./stages";
 import type { Enqueue } from "./useLocal";
 
 type Props = { task: Task; now: Date; enqueue: Enqueue; onFocus: (taskId: string) => void; found?: boolean; listName?: string };
-type Panel = "due" | "notes" | null;
+type Panel = "due" | "notes" | "checklist" | null;
 
 export function TaskItem({ task, now, enqueue, onFocus, found = false, listName }: Props) {
   const [editing, setEditing] = useState(false);
@@ -77,6 +80,7 @@ export function TaskItem({ task, now, enqueue, onFocus, found = false, listName 
   const repeats = task.repeat ? describeRule(task.repeat) : undefined;
   const dueText = due && (repeats ? `${due.full} · ${repeats}` : due.full);
   const noteShown = Boolean(task.notes) && panel !== "notes";
+  const steps = task.checklist.length;
   const name = listName ? `${task.title} (${listName})` : task.title; // for the labels
 
   const by = [task.created_by && `added by ${task.created_by}`, task.done_by && `done by ${task.done_by}`].filter(Boolean).join(" · ");
@@ -130,6 +134,19 @@ export function TaskItem({ task, now, enqueue, onFocus, found = false, listName 
               {task.notes ? <NotebookText aria-hidden="true" /> : <NotebookPen aria-hidden="true" />}
             </button>
           )}
+          {(steps > 0 || !done) && (
+            <button
+              type="button"
+              className={steps ? "due due-add checklist-button has" : "due due-add checklist-button"}
+              aria-expanded={panel === "checklist"}
+              aria-label={steps ? `checklist of "${name}"` : `add a checklist to "${name}"`}
+              title={steps ? "Checklist" : "Add a checklist"}
+              onClick={() => toggle("checklist")}
+            >
+              <ListChecks aria-hidden="true" />
+              {steps > 0 && <ProgressBar items={task.checklist} />}
+            </button>
+          )}
           {listName && <span className="list-tag">{listName}</span>}
           {by && <small className="by">{by}</small>}
         </span>
@@ -158,6 +175,7 @@ export function TaskItem({ task, now, enqueue, onFocus, found = false, listName 
         <DuePicker title={name} value={dueInput(task)} note={due?.note} today={localDay(now)} onPick={pickDue} onCancel={() => setPanel(null)} />
       )}
       {panel === "notes" && <NotesEditor title={name} value={task.notes} onSave={saveNotes} onCancel={() => setPanel(null)} />}
+      {panel === "checklist" && <ChecklistEditor task={task} title={name} enqueue={enqueue} onClose={() => setPanel(null)} />}
     </li>
   );
 }

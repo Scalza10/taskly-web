@@ -16,7 +16,7 @@ export type Sync = {
 
 // Answers that mean "this change can never apply": drop it and tell the person.
 const NOTES: Record<number, string> = {
-  404: "A change couldn't be applied: the task or its list is gone.",
+  404: "A change couldn't be applied: the task, its list or the checklist step is gone.",
   409: "A change couldn't be applied: it clashed with another task.",
   422: "A change was refused by the server.",
 };

@@ -463,6 +463,34 @@ button.due-add:hover { background: var(--ground); }
 .notes-actions .primary { height: 34px; padding: 0 14px; font-size: 13px; }
 .notes-actions .text { padding: 6px 8px; font-size: 13px; }
 
+/* A checklist's progress: a thin track filling in the brand color, and "2/5". In the checklist
+   button on the List and Today, across a Board card, and atop the checklist editor. */
+.progress { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.progress-track { position: relative; overflow: hidden; width: 44px; height: 5px; border-radius: 999px; background: var(--track); }
+.progress-fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--brand); transition: width 0.25s ease; }
+.progress.full .progress-fill { background: var(--primary); }
+.progress-count { font-size: 11px; font-variant-numeric: tabular-nums; }
+.checklist-button.has { padding-right: 9px; color: var(--soft); }
+.card-progress { display: flex; }
+.card-progress .progress-track, .checklist-editor > .progress .progress-track { flex: 1; width: auto; height: 6px; }
+.card-progress .progress-count { color: var(--muted); font-size: 12px; }
+
+/* The checklist editor: a row under the task, across it, like the notes. */
+.checklist-editor { display: flex; grid-column: 2 / -1; flex-direction: column; gap: 8px; padding-top: 6px; }
+.checklist-editor > .progress { display: flex; }
+.checklist-editor > .progress .progress-count { color: var(--muted); font-size: 12px; }
+.checklist-items { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.step { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.step .check { align-self: center; width: 20px; height: 20px; } /* not the row's top-aligned box */
+.step-text { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; cursor: text; }
+input.step-text { padding: 0; border: 0; border-bottom: 1px solid var(--primary); outline: none; background: none; color: inherit; font: inherit; font-size: 14px; }
+.step.done .step-text { color: var(--muted); text-decoration: line-through; }
+.step .delete { align-self: center; width: 28px; height: 28px; margin-top: 0; }
+.step-add { display: flex; gap: 8px; }
+.step-add input { flex: 1; min-width: 0; height: 34px; padding: 0 14px; border: 1px solid var(--track); border-radius: 999px; background: var(--ground); color: var(--text); font-size: 13px; }
+.step-add input::placeholder { color: var(--muted); }
+.step-add .primary { height: 34px; padding: 0 14px; font-size: 13px; }
+
 /* "Due today": the List's filter, next to the list picker. */
 .filter {
   display: inline-flex;

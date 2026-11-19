@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Status, Task } from "./api";
-import { focusTask, headline, stage, statusChange, todayHeadline, workingOn } from "./stages";
+import { checkChange, focusTask, headline, stage, statusChange, todayHeadline, workingOn } from "./stages";
 
 const task = (title: string, status: Status) => ({ id: title, title, status }) as Task;
 
@@ -51,6 +51,19 @@ test("finishing a repeating task names the next one and the day it was finished"
   // Not when it's only moving along, or isn't repeating.
   expect(statusChange(weekly, "new", now)!.body).toEqual({ status: "new" });
   expect(statusChange(task("b", "new"), "done", now)!.body).toEqual({ status: "done" });
+});
+
+test("ticking a step names it; the tick that finishes a repeating task names the next one too", () => {
+  const now = new Date("2026-10-21T12:00:00Z");
+  const steps = [{ id: "c1", text: "Chapter 1", done: true }, { id: "c2", text: "Chapter 2", done: false }];
+  const plain = { ...task("a", "progress"), checklist: steps } as Task;
+  expect(checkChange(plain, "c2", true, now)).toEqual({ method: "PATCH", path: "/api/tasks/a", body: { check: { id: "c2", done: true } } });
+  const weekly = { ...plain, due_date: "2026-10-19", repeat: "FREQ=WEEKLY;BYDAY=MO" } as Task;
+  const last = checkChange(weekly, "c2", true, now).body as { next_id?: string; finished_on?: string };
+  expect(last.next_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(last.finished_on).toBe("2026-10-21");
+  expect(checkChange(weekly, "c1", false, now).body).toEqual({ check: { id: "c1", done: false } }); // not the last tick
+  expect(checkChange({ ...weekly, status: "done" } as Task, "c2", true, now).body).toEqual({ check: { id: "c2", done: true } }); // done already
 });
 
 test("the Focus screen's task: the one picked if it's open in this list, else the one working on", () => {

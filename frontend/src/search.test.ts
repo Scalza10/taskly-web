@@ -47,3 +47,11 @@ test("notes are searched too, with the title: every word in one or the other", (
   expect(ids("plumber leak")).toEqual(["7"]);
   expect(ids("roof sinks")).toEqual([]);
 });
+
+test("checklist steps are searched too", () => {
+  const studying = [list("s", "School", [
+    { ...task("9", "Study for the test"), checklist: [{ id: "a", text: "Chapter 3: photosynthesis", done: false }] },
+    task("10", "Pens"),
+  ])];
+  expect(searchTasks(studying, "photosynthesis study").flatMap((g) => g.tasks.map((t) => t.id))).toEqual(["9"]);
+});

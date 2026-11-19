@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 function task(id: string, extra: Partial<Task> = {}): Task {
   return {
-    id, list_id: "", title: id, status: "new", done: false, due_date: null, due_time: null, due_zone: null, notes: null, repeat: null, starred: false,
+    id, list_id: "", title: id, status: "new", done: false, due_date: null, due_time: null, due_zone: null, notes: null, repeat: null, starred: false, checklist: [],
     created_by: "maria", done_by: null, created_at: "2026-10-01T12:00:00Z", updated_at: "2026-10-01T12:00:00Z", ...extra,
   };
 }

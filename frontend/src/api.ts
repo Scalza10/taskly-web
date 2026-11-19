@@ -10,9 +10,11 @@ export type Task = {
   notes: string | null; // plain text (see notes.ts); null, never "", when there are none
   repeat: string | null; // how it repeats from its due date, like "FREQ=WEEKLY;BYDAY=MO" (see repeat.ts)
   starred: boolean; // shared by the list; open starred tasks sort above all others
+  checklist: ChecklistItem[]; // steps ticked off one by one, [] for none (see checklist.ts)
   created_by: string | null; done_by: string | null; created_at: string; updated_at: string;
   pending?: boolean; // only on this device: a change not sent yet
 };
+export type ChecklistItem = { id: string; text: string; done: boolean };
 export type TaskList = { id: string; name: string; owner: string | null; role: "owner" | "member"; members: string[]; tasks: Task[] };
 export type ListInfo = Omit<TaskList, "tasks">; // what creating, renaming or adding a member answers
 export type Snapshot = { me: string; lists: TaskList[] };

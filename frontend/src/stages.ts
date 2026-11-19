@@ -1,6 +1,7 @@
 // A task's stage (its status) as the screens show it: the List's chip, the Board's columns and
 // buttons, the List's headline and the Focus screen's "Working on".
 import type { Status, Task } from "./api";
+import { checked, statusAfterCheck } from "./checklist";
 import { dayIn, localDay } from "./due";
 import type { TaskChange } from "./store";
 
@@ -21,12 +22,26 @@ export function stage(status: Status) {
 // time zone if it has a time, as its date and rule are.
 export function statusChange(task: Task, status: Status, now = new Date()): TaskChange | undefined {
   if (task.status === status) return undefined;
-  const body: { status: Status; next_id?: string; finished_on?: string } = { status };
-  if (status === "done" && task.repeat) {
-    body.next_id = crypto.randomUUID();
-    body.finished_on = task.due_time && task.due_zone ? dayIn(task.due_zone, now) : localDay(now);
-  }
+  const body = { status, ...(status === "done" ? finishing(task, now) : {}) };
   return { method: "PATCH", path: `/api/tasks/${task.id}`, body };
+}
+
+// The change that ticks (or unticks) one step of a task's checklist. A tick that finishes a repeating
+// task (the last one, as statusAfterCheck says) names the next one, like statusChange.
+export function checkChange(task: Task, itemId: string, done: boolean, now = new Date()): TaskChange {
+  const after = checked(task.checklist, itemId, done);
+  const finishes = after !== undefined && statusAfterCheck(task.checklist, after, task.status) === "done";
+  const body = { check: { id: itemId, done }, ...(finishes ? finishing(task, now) : {}) };
+  return { method: "PATCH", path: `/api/tasks/${task.id}`, body };
+}
+
+// What finishing a task adds: for a repeating one, the next one's id and the day it was finished.
+function finishing(task: Task, now: Date): { next_id?: string; finished_on?: string } {
+  if (!task.repeat) return {};
+  return {
+    next_id: crypto.randomUUID(),
+    finished_on: task.due_time && task.due_zone ? dayIn(task.due_zone, now) : localDay(now),
+  };
 }
 
 const WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];

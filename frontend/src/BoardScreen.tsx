@@ -4,7 +4,8 @@
 // stack and dragging fights scrolling) the buttons are the way. An open card's timer button focuses
 // on it on the Focus screen, and its star stars it (a done card shows it only if starred). A card with
 // a due date or notes shows them (the notes' first two lines; a repeating task's date with the repeat
-// mark; set them on the List screen). Done ends with "Clear done".
+// mark; set them on the List screen), and one with a checklist its bar (ticked on the List or Today,
+// which moves the card: the first tick to In progress, the last to Done). Done ends with "Clear done".
 import { ArrowLeft, ArrowRight, CalendarDays, Repeat, Star, Timer } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import type { Status, Task, TaskList } from "./api";
@@ -12,6 +13,7 @@ import { Avatar, Empty } from "./Chrome";
 import { ClearDone } from "./ClearDone";
 import { dueOf } from "./due";
 import { describeRule } from "./repeat";
+import { ProgressBar } from "./TaskChecklist";
 import { NotesText } from "./TaskNotes";
 import { STAGES, stage, statusChange } from "./stages";
 import type { Enqueue } from "./useLocal";
@@ -85,6 +87,7 @@ export function BoardScreen({ list, enqueue, onFocus }: Props) {
                 >
                   <p className="card-title">{task.title}</p>
                   {task.notes && <p className="card-notes"><NotesText text={task.notes} /></p>}
+                  {task.checklist.length > 0 && <ProgressBar items={task.checklist} className="card-progress" />}
                   {due && (
                     <span className={`due due-${due.kind}`} title={task.repeat ? `${due.full} · ${describeRule(task.repeat)}` : due.full}>
                       <CalendarDays aria-hidden="true" />

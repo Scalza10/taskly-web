@@ -4,7 +4,7 @@ import type { QueuedChange } from "./store";
 import { applyQueue, clearDoneChanges, statusText, syncedLabel } from "./view";
 
 function task(id: string, created_at: string, extra: Partial<Task> = {}): Task {
-  return { id, list_id: "L", title: id, status: "new", done: false, due_date: null, due_time: null, due_zone: null, notes: null, repeat: null, starred: false, created_by: "tom", done_by: null, created_at, updated_at: created_at, ...extra };
+  return { id, list_id: "L", title: id, status: "new", done: false, due_date: null, due_time: null, due_zone: null, notes: null, repeat: null, starred: false, checklist: [], created_by: "tom", done_by: null, created_at, updated_at: created_at, ...extra };
 }
 
 const snapshot: Snapshot = {
@@ -273,6 +273,60 @@ test("a repeating task's next one keeps the star", () => {
   const copy = repeating();
   copy.lists[0].tasks[0].starred = true;
   expect(byId(applyQueue(copy, [finish("eggs", "e2")])).e2.starred).toBe(true);
+});
+
+const chapters = (...ticks: boolean[]) => ticks.map((done, i) => ({ id: `c${i + 1}`, text: `Chapter ${i + 1}`, done }));
+const tick = (id: string, item: string, done = true, extra = {}) =>
+  ({ method: "PATCH", path: `/api/tasks/${id}`, body: { check: { id: item, done }, ...extra }, queuedAt: at }) as QueuedChange;
+function studying(...ticks: boolean[]): Snapshot {
+  const copy = structuredClone(snapshot);
+  copy.lists[0].tasks[1].checklist = chapters(...ticks); // bread
+  return copy;
+}
+
+test("ticks offline move the task along the board, as the server will", () => {
+  const started = byId(applyQueue(studying(false, false), [tick("bread", "c1")])).bread;
+  expect(started).toMatchObject({ status: "progress", checklist: chapters(true, false), pending: true, updated_at: at });
+  const finished = applyQueue(studying(false, false), [tick("bread", "c1"), tick("bread", "c2")]);
+  expect(byId(finished).bread).toMatchObject({ status: "done", done: true, done_by: "maria" });
+  expect(titles(finished)).toEqual(["eggs", "milk", "bread"]);
+  const reopened = byId(applyQueue(studying(true, true), [{ ...finish("bread", "x"), body: { status: "done" } }, tick("bread", "c2", false)]));
+  expect(reopened.bread).toMatchObject({ status: "progress", done: false, done_by: null });
+});
+
+test("a status sent with a tick wins; editing the steps never moves the status", () => {
+  expect(byId(applyQueue(studying(false), [tick("bread", "c1", true, { status: "progress" })])).bread.status).toBe("progress");
+  const edited = byId(applyQueue(studying(false), [
+    { method: "PATCH", path: "/api/tasks/bread", body: { checklist: chapters(true, true) }, queuedAt: at },
+  ])).bread;
+  expect(edited.status).toBe("new");
+  expect(edited.checklist).toEqual(chapters(true, true));
+  const removed = byId(applyQueue(studying(true), [{ method: "PATCH", path: "/api/tasks/bread", body: { checklist: null }, queuedAt: at }]));
+  expect(removed.bread.checklist).toEqual([]);
+});
+
+test("a tick on a step that's gone is skipped, with the rest of its change", () => {
+  const view = applyQueue(studying(false), [tick("bread", "gone", true, { title: "rye" })]);
+  expect(byId(view).bread).toMatchObject({ title: "bread", status: "new" });
+  expect(byId(view).bread.pending).toBeUndefined();
+});
+
+test("a task created offline with a checklist, and a snapshot stored before checklists", () => {
+  const view = applyQueue(snapshot, [
+    { method: "POST", path: "/api/tasks", body: { id: "n1", list_id: "L", title: "study", checklist: [{ id: "a", text: "Chapter 1" }] }, queuedAt: at },
+  ]);
+  expect(byId(view).n1.checklist).toEqual([{ id: "a", text: "Chapter 1", done: false }]);
+  const old = structuredClone(snapshot);
+  for (const t of old.lists[0].tasks) delete (t as Partial<Task>).checklist;
+  expect(applyQueue(old, []).lists[0].tasks.map((t) => t.checklist)).toEqual([[], [], []]);
+});
+
+test("the last tick on a repeating task makes the next one, its steps unticked", () => {
+  const copy = repeating();
+  copy.lists[0].tasks[0].checklist = chapters(true, false);
+  const view = byId(applyQueue(copy, [tick("eggs", "c2", true, { next_id: "e2", finished_on: "2026-10-21" })]));
+  expect(view.eggs).toMatchObject({ status: "done", repeat: null, checklist: chapters(true, true) });
+  expect(view.e2).toMatchObject({ status: "new", due_date: "2026-10-26", checklist: chapters(false, false) });
 });
 
 test("setting a due date moves a task up, as the server will", () => {
