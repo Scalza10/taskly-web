@@ -301,9 +301,9 @@ frontend/
     ListScreen.tsx, TaskItem.tsx, NewList.tsx, ListSettings.tsx   the List screen: the picker, the "Due today" filter, the add bar, the tasks (each with its star), new list, members and rename/delete
     DuePicker.tsx, due.ts   a task's due date and time: the picker under a task (Today, Tomorrow, any day, none; a time if you like; how it repeats), and the chips' labels (today, tomorrow, overdue) and the filter, by the device's date and time zone
     TaskNotes.tsx, notes.ts   a task's notes: the text with its web addresses as links, and the editor under a task
-    TaskChecklist.tsx, checklist.ts, checklist.cases.json   a task's checklist: the progress bar (List, Today, Board), the editor under a task (tick, rename, remove, add steps), and how a tick moves the task (the cases are the server's test cases too)
+    TaskChecklist.tsx, checklist.ts, checklist.cases.json   a task's checklist: the progress bar (List, Today, Board), the editor under a task (tick, rename, remove, add steps) and in the Board's dialog (click a card), and how a tick moves the task (the cases are the server's test cases too)
     repeat.ts, repeat.cases.json   repeating tasks: the picker's Repeat choices, what the chip says, and the next one's due date (the cases are the server's test cases too)
-    BoardScreen.tsx   the Board: New, In progress and Done columns; buttons move a card, and on a desktop so does dragging it
+    BoardScreen.tsx   the Board: New, In progress and Done columns; buttons move a card, and on a desktop so does dragging it; a click on a card opens its checklist
     ClearDone.tsx   "Clear done" (List and Board): deletes a list's finished tasks after an inline confirmation
     SearchScreen.tsx, search.ts   search every list (the header's magnifier), on the device's copy
     FocusScreen.tsx, timer.ts, useTimer.ts   the Focus screen's pomodoro timer, the task focused on and the sessions per task (kept on the device only)

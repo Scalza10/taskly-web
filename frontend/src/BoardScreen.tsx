@@ -4,8 +4,9 @@
 // stack and dragging fights scrolling) the buttons are the way. An open card's timer button focuses
 // on it on the Focus screen, and its star stars it (a done card shows it only if starred). A card with
 // a due date or notes shows them (the notes' first two lines; a repeating task's date with the repeat
-// mark; set them on the List screen), and one with a checklist its bar (ticked on the List or Today,
-// which moves the card: the first tick to In progress, the last to Done). Done ends with "Clear done".
+// mark; set them on the List screen), and one with a checklist its bar. A click on a card (its title,
+// or anywhere but its buttons and links) opens its checklist in a dialog, to tick, add and edit steps;
+// ticking moves the card: the first tick to In progress, the last to Done. Done ends with "Clear done".
 import { ArrowLeft, ArrowRight, CalendarDays, Repeat, Star, Timer } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import type { Status, Task, TaskList } from "./api";
@@ -13,7 +14,7 @@ import { Avatar, Empty } from "./Chrome";
 import { ClearDone } from "./ClearDone";
 import { dueOf } from "./due";
 import { describeRule } from "./repeat";
-import { ProgressBar } from "./TaskChecklist";
+import { ChecklistDialog, ProgressBar } from "./TaskChecklist";
 import { NotesText } from "./TaskNotes";
 import { STAGES, stage, statusChange } from "./stages";
 import type { Enqueue } from "./useLocal";
@@ -25,6 +26,8 @@ export function BoardScreen({ list, enqueue, onFocus }: Props) {
   const wide = useWide();
   const [dragging, setDragging] = useState<Task | null>(null);
   const [over, setOver] = useState<Status | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  const openTask = list.tasks.find((task) => task.id === opened); // the live copy: ticks redraw it; gone, it closes
   const now = new Date();
 
   function endDrag() {
@@ -84,8 +87,12 @@ export function BoardScreen({ list, enqueue, onFocus }: Props) {
                     setDragging(task);
                   }}
                   onDragEnd={endDrag}
+                  onClick={(e) => !(e.target as Element).closest("button, a") && setOpened(task.id)}
                 >
-                  <p className="card-title">{task.title}</p>
+                  <button type="button" className="card-title" aria-haspopup="dialog" title="Open the checklist"
+                          onClick={() => setOpened(task.id)}>
+                    {task.title}
+                  </button>
                   {task.notes && <p className="card-notes"><NotesText text={task.notes} /></p>}
                   {task.checklist.length > 0 && <ProgressBar items={task.checklist} className="card-progress" />}
                   {due && (
@@ -147,6 +154,7 @@ export function BoardScreen({ list, enqueue, onFocus }: Props) {
           </section>
         );
       })}
+      {openTask && <ChecklistDialog key={openTask.id} task={openTask} enqueue={enqueue} onClose={() => setOpened(null)} />}
     </div>
   );
 }
