@@ -36,7 +36,9 @@ def test_initialize_and_the_tools(client, token):
     assert result["serverInfo"]["name"] == "Taskly" and "complete_task" in result["instructions"]
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list")["tools"]}
     assert set(tools) == {"list_lists", "list_tasks", "create_list", "add_tasks", "complete_task", "set_task_status",
-                          "update_task", "delete_task", "rename_list", "clear_done", "delete_list"}
+                          "update_task", "delete_task", "rename_list", "clear_done", "delete_list", "check_item"}
+    assert tools["check_item"]["annotations"]["destructiveHint"] is False
+    assert tools["check_item"]["inputSchema"]["required"] == ["task_id", "item"]
     assert tools["rename_list"]["annotations"]["destructiveHint"] is False
     assert tools["clear_done"]["annotations"]["destructiveHint"] is True
     assert tools["delete_list"]["annotations"]["destructiveHint"] is True
@@ -51,7 +53,9 @@ def test_initialize_and_the_tools(client, token):
     # Each new task's fields are spelled out in place: some clients don't follow $ref.
     assert "$ref" not in json.dumps(tools["add_tasks"]["inputSchema"])
     item = tools["add_tasks"]["inputSchema"]["properties"]["tasks"]["anyOf"][0]["items"]
-    assert {"title", "notes", "due_date", "due_time", "due_zone", "repeat"} <= set(item["properties"]) and item["required"] == ["title"]
+    assert {"title", "notes", "due_date", "due_time", "due_zone", "repeat", "checklist"} <= set(item["properties"])
+    assert item["required"] == ["title"]
+    assert "checklist" in tools["update_task"]["inputSchema"]["properties"] and "check_item" in result["instructions"]
     assert "repeat" in tools["update_task"]["inputSchema"]["properties"] and "FROM=DONE" in result["instructions"]
 
 
@@ -267,6 +271,45 @@ def test_stars(client, token):
     assert [t["title"] for t in work["tasks"]] == ["Report (Q3)", "Call the bank", "Emails"]
     assert update(starred=False)["starred"] is False
     assert "Nothing to change" in update(starred=None) and "starred" in update()
+
+
+def test_checklists(client, token):
+    new_list(client, "School")
+    [study] = call(client, token, "add_tasks", list="School", tasks=[
+        {"title": "Study for the test", "checklist": ["Chapter 1", "Chapter 2", "Chapter 3"]}])["added"]
+    assert [(i["text"], i["done"]) for i in study["checklist"]] == [("Chapter 1", False), ("Chapter 2", False), ("Chapter 3", False)]
+    check = lambda item, **arguments: call(client, token, "check_item", task_id=study["id"], item=item, **arguments)
+
+    # By text, any case, or by id; the first tick starts it, the last finishes it.
+    first = check("chapter 1")
+    assert (first["status"], first["checklist"][0]["done"]) == ("progress", True)
+    assert check(study["checklist"][1]["id"])["status"] == "progress"
+    assert check("Chapter 3")["status"] == "done"
+    assert check("Chapter 3", done=False)["status"] == "progress"
+    assert 'no step "Chapter 9". Its steps: "Chapter 1", "Chapter 2", "Chapter 3"' in check("Chapter 9")
+
+    # update_task rewrites the steps: one with the same text keeps its tick, the new one is unticked,
+    # and the status stays.
+    update = lambda **arguments: call(client, token, "update_task", task_id=study["id"], **arguments)
+    edited = update(checklist=["Chapter 1", "Chapter 4"])
+    assert [(i["text"], i["done"]) for i in edited["checklist"]] == [("Chapter 1", True), ("Chapter 4", False)]
+    assert edited["checklist"][0]["id"] == study["checklist"][0]["id"]
+    assert edited["status"] == "progress"
+    assert update(title="Study", checklist=None)["checklist"] == edited["checklist"]  # null: kept
+    assert update(checklist=[])["checklist"] == []
+    assert "no checklist" in check("Chapter 1")
+    plain = call(client, token, "add_tasks", list="School", titles=["Pens"])["added"][0]
+    assert plain["checklist"] == []
+
+
+def test_the_last_tick_on_a_repeating_task_answers_with_the_next(client, token):
+    chores = new_list(client)
+    [review] = call(client, token, "add_tasks", list=chores["id"], tasks=[
+        {"title": "Weekly review", "due_date": "2026-11-16", "repeat": "FREQ=WEEKLY", "checklist": ["Inbox", "Calendar"]}])["added"]
+    call(client, token, "check_item", task_id=review["id"], item="Inbox")
+    done = call(client, token, "check_item", task_id=review["id"], item="Calendar", today="2026-11-16")
+    assert (done["status"], done["next"]["due_date"]) == ("done", "2026-11-23")
+    assert [(i["text"], i["done"]) for i in done["next"]["checklist"]] == [("Inbox", False), ("Calendar", False)]
 
 
 def test_finishing_a_repeating_task_answers_with_the_next(client, token):

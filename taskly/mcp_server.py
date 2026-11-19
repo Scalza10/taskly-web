@@ -30,7 +30,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import auth, db, lists, oauth, oauth_routes, snapshot, tasks
-from .routes import DueDate, DueRepeat, DueTime, DueZone, ListName, Notes, Repeat, Title, calendar_day, due_problem
+from .routes import (CHECKLIST_MAX, DueDate, DueRepeat, DueTime, DueZone, ItemText, ListName, Notes, Repeat, Title,
+                     calendar_day, due_problem)
 from .settings import Settings
 
 INSTRUCTIONS = """Taskly holds the user's to-do lists, some shared with other people.
@@ -40,7 +41,7 @@ A task's status is new, progress (in progress, being worked on) or done; set_tas
 A task can have notes (plain text: links, details) and a due date (YYYY-MM-DD), optionally with a
 time (HH:MM, 24-hour) in the IANA time zone it is in, like America/New_York: the user's own, so ask
 them if you don't know it. add_tasks sets them on new tasks (its tasks argument).
-update_task changes a task's title, notes, due date, repeat or star; leave out what stays, "" removes one.
+update_task changes a task's title, notes, due date, repeat, star or checklist; leave out what stays, "" removes one.
 A starred task (starred=true; the user's flag for what matters most, shared with the list) sorts
 above all other open tasks.
 A task with a due date can repeat: repeat is an iCalendar RRULE, like FREQ=WEEKLY;BYDAY=MO (every Monday),
@@ -49,6 +50,11 @@ finished instead of the schedule (FREQ=DAILY;INTERVAL=3;FROM=DONE: 3 days after 
 repeating task adds the next one on its next day (complete_task and set_task_status answer with it as
 next; give them today, the user's date, as days are counted from it), and the repeat moves to it.
 repeat="" stops it; deleting the task ends the series.
+A task can have a checklist: steps ticked off one by one, like the chapters of "Study for the test"
+(add_tasks' checklist sets them, update_task's replaces them, keeping ticks of steps with the same text).
+check_item ticks or unticks one; that moves the task as the page does: the first tick on a new task
+starts it (progress), the last one finishes it (done), and unticking a finished task's complete
+checklist opens it again. Editing the steps never changes the status.
 delete_task removes one for everyone on its list, for good; clear_done removes a list's finished
 tasks, delete_list a whole list, also for everyone and for good. Only a list's owner renames
 (rename_list) or deletes it.
@@ -63,6 +69,9 @@ TODAY_HELP = ("The user's date today, YYYY-MM-DD: when this finishes a repeating
 
 DUE_ZONE_HINT = ('due_zone is the IANA time zone the time is in, like "America/New_York": the user\'s own, so ask '
                  "them if you don't know it. Or leave out the time and zone for the day alone.")
+
+CHECKLIST_HELP = ("The steps of its checklist, in order, one text each (at most 50); ticked off one by one with "
+                  "check_item.")
 
 # A due date, or "" for none (update_task): checked like the API's DueDate when it isn't empty.
 DueDateOrEmpty = Annotated[str, StringConstraints(pattern=r"^([0-9]{4}-[0-9]{2}-[0-9]{2})?$"),
@@ -79,6 +88,7 @@ class NewTask(DueRepeat):
         description='The IANA time zone of due_time, like "America/New_York" (the user\'s).')] = None
     repeat: Annotated[Repeat | None, Field(description=REPEAT_HELP)] = None
     starred: Annotated[bool | None, Field(description="true stars it: it sorts above the other open tasks.")] = None
+    checklist: Annotated[list[ItemText] | None, Field(max_length=CHECKLIST_MAX, description=CHECKLIST_HELP)] = None
 
 
 # Spelled out in the tool's schema rather than as a $ref, which some clients don't follow.
@@ -131,23 +141,41 @@ def _owned_list(conn: sqlite3.Connection, user_id: int, ref: str) -> str:
 def _task(task: dict) -> dict:
     """A task as the agent sees it: list_id is implied by where it is."""
     return {key: task[key] for key in ("id", "title", "notes", "status", "done", "due_date", "due_time", "due_zone",
-                                       "repeat", "starred", "created_by", "done_by", "created_at")}
+                                       "repeat", "starred", "checklist", "created_by", "done_by", "created_at")}
+
+
+def _items(texts: list[str], old: list[dict] = ()) -> list[dict]:
+    """Checklist items for an agent's texts. A text that an old item has (any case) keeps that item's
+    id and tick, so rewriting the list doesn't untick what's done; the others are new and unticked."""
+    unused = list(old)
+    items = []
+    for text in texts:
+        same = next((item for item in unused if item["text"].casefold() == text.casefold()), None)
+        if same is not None:
+            unused.remove(same)
+            items.append({**same, "text": text})
+        else:
+            items.append({"id": str(uuid4()), "text": text, "done": False})
+    return items
 
 
 def _add(conn: sqlite3.Connection, list_id: str, user_id: int, title: str, notes: str | None = None,
          due_date: str | None = None, due_time: str | None = None, due_zone: str | None = None,
-         repeat: str | None = None, starred: bool | None = None) -> dict:
+         repeat: str | None = None, starred: bool | None = None, checklist: list[str] | None = None) -> dict:
     """A new task (out here: add_tasks' argument "tasks" hides the module)."""
     task, _ = tasks.create_task(conn, str(uuid4()), list_id, title, user_id, due_date, due_time, due_zone, notes, repeat,
-                                bool(starred))
+                                bool(starred), _items(checklist or []))
     return task
 
 
 def _status_change(conn: sqlite3.Connection, task_id: str, user_id: int, today: str | None, **change) -> dict:
-    """The task after a change of status, with next: the task it made, if that finished a repeating one
-    (counted from today, the user's date, if the agent gave it)."""
+    """The task after a change of status (or a tick, which can make one), with next: the task it made,
+    if that finished a repeating one (counted from today, the user's date, if the agent gave it)."""
     next_id = str(uuid4())
-    task = tasks.update_task(conn, task_id, user_id, next_id=next_id, finished_on=today, **change)
+    try:
+        task = tasks.update_task(conn, task_id, user_id, next_id=next_id, finished_on=today, **change)
+    except tasks.NoItem:  # removed since check_item found it
+        raise ToolError("That checklist item is gone. See the task's checklist in list_tasks.") from None
     if task is None:  # deleted since _my_task
         raise ToolError("No such task. Task ids come from list_tasks.")
     made = tasks.get_task(conn, next_id)
@@ -220,11 +248,11 @@ def build(settings: Settings) -> MCPServer:
         list: Annotated[str, Field(description="The list's name or id.")],
         titles: Annotated[list[Title] | None, Field(max_length=50, description="One title per task.")] = None,
         tasks: Annotated[list[NewTaskItem] | None, Field(max_length=50, description=(
-            "Tasks with notes, a due date, a repeat or a star, each {title, notes?, due_date?, due_time?, due_zone?, "
-            "repeat?, starred?}; added after the titles."))] = None,
+            "Tasks with notes, a due date, a repeat, a star or a checklist, each {title, notes?, due_date?, due_time?, "
+            "due_zone?, repeat?, starred?, checklist?}; added after the titles."))] = None,
     ) -> dict:
-        """Add tasks to a list: titles for plain ones, tasks for ones with notes, a due date, a repeat or a
-        star, up to 50 in all. Returns the new tasks with their ids."""
+        """Add tasks to a list: titles for plain ones, tasks for ones with notes, a due date, a repeat, a
+        star or a checklist, up to 50 in all. Returns the new tasks with their ids."""
         user = _user.get()
         items = [{"title": title} for title in titles or []] + [item.model_dump() for item in tasks or []]
         if not items:
@@ -283,13 +311,17 @@ def build(settings: Settings) -> MCPServer:
         repeat: Annotated[Repeat | None, Field(description=REPEAT_HELP + ' "" stops it. Leave out to keep it.')] = None,
         starred: Annotated[bool | None, Field(description=(
             "true stars it (it sorts above the other open tasks), false removes the star. Leave out to keep it."))] = None,
+        checklist: Annotated[list[ItemText] | None, Field(max_length=CHECKLIST_MAX, description=(
+            "The checklist's steps, in order, replacing them: a step with the same text as one there keeps its tick; "
+            "[] removes the checklist. Leave out to keep it. To tick one, use check_item."))] = None,
     ) -> dict:
-        """Change a task's title, notes, due date, repeat or star; what's left out stays. Its status stays as it is."""
+        """Change a task's title, notes, due date, repeat, star or checklist; what's left out stays. Its status
+        stays as it is."""
         given = {"title": title, "notes": notes, "due_date": due_date, "due_time": due_time, "due_zone": due_zone,
-                 "repeat": repeat, "starred": starred}
+                 "repeat": repeat, "starred": starred, "checklist": checklist}
         sent = {name for name, value in given.items() if value is not None}
         if not sent:
-            raise ToolError("Nothing to change: give title, notes, due_date, repeat or starred.")
+            raise ToolError("Nothing to change: give title, notes, due_date, repeat, starred or checklist.")
         problem = due_problem(sent, due_date or None, due_time, due_zone)
         if problem:
             raise ToolError(f"{problem}. {DUE_ZONE_HINT}")
@@ -301,12 +333,41 @@ def build(settings: Settings) -> MCPServer:
                                             notes=tasks.KEEP if notes is None else notes,
                                             due_date=tasks.KEEP if due_date is None else due_date or None,
                                             due_time=due_time, due_zone=due_zone,
-                                            repeat=tasks.KEEP if repeat is None else repeat, starred=starred)
+                                            repeat=tasks.KEEP if repeat is None else repeat, starred=starred,
+                                            checklist=tasks.KEEP if checklist is None else _items(checklist, task["checklist"]))
             except tasks.NoDueDate:
                 raise ToolError("A repeat needs a due date, the first day it's due: give due_date too.") from None
             if updated is None:  # deleted since _my_task
                 raise ToolError("No such task. Task ids come from list_tasks.")
             return _task(updated)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True,
+                                             openWorldHint=False))
+    def check_item(
+        task_id: Annotated[str, Field(description="The task's id, from list_tasks.")],
+        item: Annotated[str, Field(description="The checklist step: its id, or its text (any case).")],
+        done: Annotated[bool, Field(description="false unticks it.")] = True,
+        today: Annotated[DueDate | None, Field(description=TODAY_HELP)] = None,
+    ) -> dict:
+        """Tick (or untick) one step of a task's checklist. The first tick on a new task starts it, the last
+        one finishes it (a repeating task then adds the next one, answered as next), and unticking a finished
+        task's complete checklist opens it again."""
+        user = _user.get()
+        with connection() as conn:
+            task = _my_task(conn, user["id"], task_id)
+            steps = task["checklist"]
+            if not steps:
+                raise ToolError("That task has no checklist. update_task's checklist gives it one.")
+            ref = item.strip()
+            found = [step for step in steps if step["id"] == ref.lower()] or \
+                    [step for step in steps if step["text"].casefold() == ref.casefold()]
+            if len(found) > 1:
+                ids = ", ".join(step["id"] for step in found)
+                raise ToolError(f'{len(found)} steps say "{ref}". Name one by its id: {ids}')
+            if not found:
+                texts = ", ".join(f'"{step["text"]}"' for step in steps)
+                raise ToolError(f'The checklist has no step "{ref}". Its steps: {texts}')
+            return _status_change(conn, task["id"], user["id"], today, check=(found[0]["id"], done))
 
     @server.tool(annotations=DESTRUCTIVE)
     def delete_task(task_id: Annotated[str, Field(description="The task's id, from list_tasks.")]) -> dict:
