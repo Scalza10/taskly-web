@@ -12,6 +12,7 @@ import { sync } from "./device";
 import { promptInstall, useInstall } from "./install";
 import { SCREENS, type Screen } from "./screen";
 import { currentTheme, setTheme, systemDark, type Theme } from "./theme";
+import { useHeightVar } from "./useHeightVar";
 import { useWide } from "./useWide";
 
 type Props = {
@@ -33,6 +34,7 @@ export function Header({ username, screen, searching, onScreen, onSearch, onLogo
   const install = useInstall();
   const menu = useRef<HTMLDivElement>(null);
   const toggleButton = useRef<HTMLButtonElement>(null);
+  const pinned = useHeightVar("--stick-top"); // the header stays at the top (style.css, "Pinned")
 
   // A tap outside the menu or Escape closes it.
   useEffect(() => {
@@ -74,7 +76,7 @@ export function Header({ username, screen, searching, onScreen, onSearch, onLogo
 
   return (
     <>
-      <header className="top">
+      <header className="top" ref={pinned}>
         <Wordmark />
         {wide && <ScreenTabs screen={screen} onScreen={onScreen} />}
         <div className="who">

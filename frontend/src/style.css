@@ -202,6 +202,26 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tabbar button { flex: 1; padding: 12px 0; border-radius: 999px; font-size: 14px; font-weight: 600; text-align: center; color: var(--bar-text); }
 .tabbar button[aria-current="page"] { background: var(--primary); color: var(--on-primary); }
 
+/* ---------- Pinned ---------- */
+
+/* While the page scrolls, the header, the List's row and the add bar (List and Today) stay at the
+   top, stacked: each sits under the ones above, whose heights useHeightVar.ts keeps in --stick-top,
+   --stick-toolbar and --stick-add (left out = not on this screen). The headline between the row and
+   the add bar scrolls away under them. The ground behind them is a little see-through and blurred,
+   so the blobs show through softly. Padding with an equal negative margin stretches that ground over
+   the column's sides and the gaps without moving anything. */
+html { scroll-padding-top: calc(var(--stick-top, 0px) + var(--stick-toolbar, 0px) + var(--stick-add, 0px) + 12px); }
+.top, .list-screen > .toolbar, .list-screen > .add-form {
+  position: sticky;
+  background: color-mix(in srgb, var(--ground) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.top { top: 0; z-index: 6; }
+.list-screen > .toolbar, .list-screen > .add-form { z-index: 4; margin-inline: -20px; padding-inline: 20px; }
+.list-screen > .toolbar { top: var(--stick-top, 0px); margin-block: -8px; padding-block: 8px; }
+.list-screen > .add-form { top: calc(var(--stick-top, 0px) + var(--stick-toolbar, 0px)); margin-block: -6px -12px; padding-block: 6px 12px; }
+
 /* ---------- Shared pieces ---------- */
 
 .screen { display: flex; flex-direction: column; }
@@ -660,6 +680,7 @@ button.clear-done { align-self: flex-start; }
   .status-dot { width: 8px; height: 8px; }
 
   .list-screen { gap: 24px; max-width: 780px; padding: 20px 48px 40px; }
+  .list-screen > .toolbar, .list-screen > .add-form { margin-inline: -48px; padding-inline: 48px; }
   .select { margin-right: 8px; }
   .select select { padding: 9px 40px 9px 18px; font-size: 15px; }
   .select svg { right: 14px; }

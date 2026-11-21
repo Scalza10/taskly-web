@@ -13,6 +13,7 @@ import { todayHeadline } from "./stages";
 import { StatusLine } from "./StatusLine";
 import { TaskItem } from "./TaskItem";
 import { todayView, type Today } from "./today";
+import { useHeightVar } from "./useHeightVar";
 import type { Enqueue, Local } from "./useLocal";
 import { useWide } from "./useWide";
 
@@ -25,6 +26,7 @@ export function TodayScreen({ lists, local, enqueue, onFocus }: Props) {
   const [picked, setPicked] = useState(savedTodayList);
   const [title, setTitle] = useState("");
   const titleInput = useRef<HTMLInputElement>(null);
+  const pinned = useHeightVar("--stick-add"); // the add bar stays at the top (style.css, "Pinned")
   // Worked out on every draw (each sync redraws, at least every 30 s), as on the List screen.
   const now = new Date();
   const view = todayView(lists, now);
@@ -60,7 +62,7 @@ export function TodayScreen({ lists, local, enqueue, onFocus }: Props) {
   return (
     <div className="screen list-screen today-screen">
       <h1 className="headline">{todayHeadline(open)}</h1>
-      <form className="add-form" onSubmit={add} autoComplete="off">
+      <form className="add-form" ref={pinned} onSubmit={add} autoComplete="off">
         <div className="add-bar">
           <input ref={titleInput} name="title" aria-label="new task, due today" value={title} onChange={(e) => setTitle(e.target.value)}
             maxLength={500} placeholder="What's for today?" />

@@ -15,6 +15,7 @@ import { NOTES_MAX } from "./notes";
 import { headline } from "./stages";
 import { StatusLine } from "./StatusLine";
 import { TaskItem } from "./TaskItem";
+import { useHeightVar } from "./useHeightVar";
 import type { Enqueue, Local } from "./useLocal";
 import { useWide } from "./useWide";
 
@@ -40,7 +41,14 @@ export function ListScreen({ lists, current, me, local, enqueue, found, onChoose
   // "Due today": only the open tasks due today or overdue. Off for a task opened from search.
   const [dueOnly, setDueOnly] = useState(false);
   const online = local.sync.connection === "online";
-  const toggle = (which: Panel) => setPanel(panel === which ? "none" : which);
+  const toolbar = useHeightVar("--stick-toolbar");
+  // The list's row stays at the top while the page scrolls, but its panels open in the page under
+  // it: opening one goes back to the top, where it shows.
+  function toggle(which: Panel) {
+    const opening = panel !== which;
+    setPanel(opening ? which : "none");
+    if (opening) window.scrollTo({ top: 0 });
+  }
   // Worked out on every draw (each sync redraws, at least every 30 s), so it moves on at midnight
   // and a time turns overdue when it passes.
   const now = new Date();
@@ -94,7 +102,7 @@ export function ListScreen({ lists, current, me, local, enqueue, found, onChoose
   return (
     <div className="screen list-screen">
       {(current || wide) && (
-        <div className="toolbar">
+        <div className="toolbar" ref={toolbar}>
           {current && (
             <label className="select">
               <select aria-label="list" value={current.id} onChange={(e) => choose(e.target.value)}>
@@ -147,6 +155,7 @@ function Tasks({ list, shown, dueOnly, now, enqueue, wide, found, onFocus }: Tas
   const [withNotes, setWithNotes] = useState(false);
   const [notes, setNotes] = useState("");
   const titleInput = useRef<HTMLInputElement>(null);
+  const pinned = useHeightVar("--stick-add");
 
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -170,7 +179,7 @@ function Tasks({ list, shown, dueOnly, now, enqueue, wide, found, onFocus }: Tas
 
   return (
     <>
-      <form className="add-form" onSubmit={add} autoComplete="off">
+      <form className="add-form" ref={pinned} onSubmit={add} autoComplete="off">
         <div className="add-bar">
           <input
             ref={titleInput}
