@@ -325,19 +325,37 @@ ul.steps { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; 
 /* The field has no ring of its own; the whole bar shows it. */
 .add-bar:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
 .add { width: 46px; height: 46px; padding: 0; border-radius: 50%; font-size: 15px; }
-/* The bar, and under it the new task's notes when the notes button is on. */
+/* The bar, and under it, once a title is typed, the new task's due date, notes and checklist
+   (AddTask.tsx): a row of chips, and under them the one opened. */
 .add-form { display: flex; flex-direction: column; gap: 8px; }
-.add-notes-toggle { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--muted); }
-.add-notes-toggle svg { width: 18px; height: 18px; }
-.add-notes-toggle:hover { background: var(--ground); }
-.add-notes-toggle[aria-pressed="true"] { background: var(--tint); color: var(--link); }
+.add-extras { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 12px; border-radius: 22px; background: var(--raised); box-shadow: var(--shadow-sm); }
+.add-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.add-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.add-chip svg { width: 15px; height: 15px; }
+.add-chip:hover { border-color: var(--tint-line); }
+.add-chip[aria-expanded="true"] { border-color: var(--tint-line); background: var(--tint); color: var(--link); }
+.add-chip.has { border-color: var(--tint-line); color: var(--link); }
+.add-chip.due-overdue { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.add-chip-count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--tint-strong); color: var(--on-tint); font-size: 11px; text-align: center; }
+.add-extras .due-picker, .add-extras .checklist-editor { padding-top: 0; }
+.step-bullet { flex: none; width: 6px; height: 6px; margin: 7px 7px 0; border-radius: 50%; background: var(--muted); }
 .add-notes {
-  padding: 12px 20px;
-  border: 0;
-  border-radius: 22px;
+  padding: 12px 16px;
+  border: 1px solid var(--track);
+  border-radius: 16px;
   outline: none;
-  background: var(--raised);
-  box-shadow: var(--shadow-sm);
+  background: var(--ground);
   color: var(--text);
   font-size: 14px;
   line-height: 1.4;
@@ -710,7 +728,8 @@ button.clear-done { align-self: flex-start; }
   .select svg { right: 14px; }
   .add-bar { gap: 8px; padding: 6px 6px 6px 24px; }
   .add-bar input { height: 44px; font-size: 16px; }
-  .add-notes { padding: 14px 24px; font-size: 15px; }
+  .add-extras { padding: 12px 20px 14px; }
+  .add-notes { font-size: 15px; }
   .add { width: auto; height: 48px; padding: 0 22px 0 18px; border-radius: 999px; }
 
   .tasks { gap: 10px; }

@@ -8,6 +8,7 @@ import { Check, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { ChecklistItem, Task } from "./api";
 import { CHECKLIST_MAX, ITEM_MAX, progress } from "./checklist";
+import type { DraftStep } from "./draft";
 import { checkChange, stage } from "./stages";
 import { NotesText } from "./TaskNotes";
 import type { Enqueue } from "./useLocal";
@@ -122,6 +123,46 @@ export function ChecklistEditor({ task, title, enqueue, onClose }: Props) {
         <button type="button" className="text" onClick={onClose}>Close</button>
         {items.length > 0 && <button type="button" className="text" onClick={() => edit([])}>Remove checklist</button>}
       </div>
+    </div>
+  );
+}
+
+// A new task's steps, in the add bar's section (AddTask.tsx): nothing is sent until the task is added,
+// so no ticks; × removes a step, the field adds one (Enter adds and stays, for typing several in a row).
+export function DraftSteps({ steps, onChange }: { steps: DraftStep[]; onChange: (steps: DraftStep[]) => void }) {
+  const [adding, setAdding] = useState("");
+
+  function add(event: FormEvent) {
+    event.preventDefault();
+    const text = adding.trim();
+    if (!text || steps.length >= CHECKLIST_MAX) return;
+    setAdding("");
+    onChange([...steps, { id: crypto.randomUUID(), text }]);
+  }
+
+  return (
+    <div className="checklist-editor" role="group" aria-label="checklist of the new task">
+      {steps.length > 0 && (
+        <ul className="checklist-items">
+          {steps.map((step) => (
+            <li key={step.id} className="step">
+              <span className="step-bullet" aria-hidden="true" />
+              <span className="step-text">{step.text}</span>
+              <button type="button" className="delete" aria-label={`remove step "${step.text}"`}
+                      onClick={() => onChange(steps.filter((s) => s.id !== step.id))}>
+                <X size={16} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {steps.length < CHECKLIST_MAX && (
+        <form className="step-add" onSubmit={add}>
+          <input aria-label="new step" placeholder={steps.length ? "Add a step…" : "First step…"} value={adding}
+                 onChange={(e) => setAdding(e.target.value)} maxLength={ITEM_MAX} autoFocus />
+          <button type="submit" className="primary" disabled={!adding.trim()}>Add step</button>
+        </form>
+      )}
     </div>
   );
 }
