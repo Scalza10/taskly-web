@@ -702,7 +702,8 @@ button.clear-done { align-self: flex-start; }
   .status { gap: 8px; font-size: 13px; }
   .status-dot { width: 8px; height: 8px; }
 
-  .list-screen { gap: 24px; max-width: 780px; padding: 20px 48px 40px; }
+  /* List, Today and search: a centred column of 80% of the window, 10% free on each side. */
+  .list-screen { gap: 24px; width: 80%; margin-inline: auto; padding: 20px 0 40px; }
   .list-screen > .toolbar, .list-screen > .add-form { margin-inline: -48px; padding-inline: 48px; }
   .select { margin-right: 8px; }
   .select select { padding: 9px 40px 9px 18px; font-size: 15px; }
