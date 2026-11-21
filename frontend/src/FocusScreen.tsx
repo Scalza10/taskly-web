@@ -1,9 +1,11 @@
 // The Focus screen: a pomodoro timer (focus, short break, long break) next to the task being
-// worked on: the one picked (here, or with a task's Focus button), else the current list's first
-// task in progress (else its first new one). Play focuses on the task shown; a finished focus
-// session counts for it ("3 sessions on this task", kept on this device only). The timer itself
-// lives in ListsPage (useTimer), so it keeps running on the other screens.
-import { ChevronDown, RotateCcw } from "lucide-react";
+// worked on: the one picked (from the list of open tasks beside the timer, under it on a phone, or
+// with a task's Focus button), else the current list's first task in progress (else its first new
+// one). Play focuses on the task shown; a finished focus session counts for it ("3 sessions on this
+// task", kept on this device only). The timer itself lives in ListsPage (useTimer), so it keeps
+// running on the other screens.
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, RotateCcw, Star } from "lucide-react";
 import type { Task } from "./api";
 import { PauseIcon, PlayIcon } from "./Chrome";
 import { focusTask } from "./stages";
@@ -36,17 +38,16 @@ export function FocusScreen({ tasks, timer, act }: { tasks: Task[]; timer: Timer
     </div>
   );
 
-  const current = shown ? (
-    <label className="select focus-pick">
-      <select aria-label="Working on" value={shown.id} onChange={(e) => act((t) => pick(t, e.target.value))}>
-        {tasks.filter((task) => task.status !== "done").map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
-      </select>
-      <ChevronDown size={wide ? 18 : 16} strokeWidth={2.5} aria-hidden="true" />
-    </label>
-  ) : (
-    <span className="working-on">Nothing in progress</span>
-  );
+  const [choosing, setChoosing] = useState(false); // the phone's list, opened with Change
+  const open = tasks.filter((task) => task.status !== "done");
+  const choose = (id: string) => {
+    act((t) => pick(t, id));
+    setChoosing(false);
+  };
+
+  const current = <span className="working-on">{shown ? shown.title : "Nothing in progress"}</span>;
   const sessionsOnIt = count > 0 && <span className="sessions-text">{count === 1 ? "1 session" : `${count} sessions`} on this task</span>;
+  const picker = shown && open.length > 1 && <TaskPicker tasks={open} shownId={shown.id} onPick={choose} />;
 
   return (
     <div className="screen focus-screen">
@@ -94,12 +95,18 @@ export function FocusScreen({ tasks, timer, act }: { tasks: Task[]; timer: Timer
 
       {wide ? (
         <aside className="focus-side">
-          <div className="side-card">
+          <div className="side-card working-card">
             <span className="side-label">Working on</span>
             {current}
             {sessionsOnIt}
+            {picker && (
+              <>
+                <span className="side-label switch-label">Switch task</span>
+                {picker}
+              </>
+            )}
           </div>
-          <div className="side-card">
+          <div className="side-card sessions-card">
             <span className="side-label">Sessions</span>
             {pebbles}
             <span className="sessions-text">{timer.sessions} of {SESSIONS} before a long break</span>
@@ -107,14 +114,56 @@ export function FocusScreen({ tasks, timer, act }: { tasks: Task[]; timer: Timer
         </aside>
       ) : (
         <div className="side-card focus-card">
-          <div className="focus-card-text">
-            <span className="side-label">Working on</span>
-            {current}
-            {sessionsOnIt}
+          <div className="focus-card-head">
+            <div className="focus-card-text">
+              <span className="side-label">Working on</span>
+              {current}
+              {sessionsOnIt}
+            </div>
+            {pebbles}
           </div>
-          {pebbles}
+          {picker && (
+            <>
+              <button type="button" className="action change-task" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+                {choosing ? "Close" : "Change task"}
+                <ChevronDown size={16} strokeWidth={2.5} aria-hidden="true" className={choosing ? "flip" : undefined} />
+              </button>
+              {choosing && picker}
+            </>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+// The open tasks to focus on, each title in full: a list, not a <select>, whose dropdown the
+// browser draws and cuts long titles in. In the list's own order (starred, due, oldest).
+function TaskPicker({ tasks, shownId, onPick }: { tasks: Task[]; shownId: string; onPick: (id: string) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  const chosen = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Show the chosen task when the list opens: scroll the list only, never the page.
+    const ul = list.current;
+    const button = chosen.current;
+    if (ul && button) ul.scrollTop = button.offsetTop - (ul.clientHeight - button.offsetHeight) / 2;
+  }, []);
+
+  return (
+    <ul ref={list} className="focus-tasks" role="radiogroup" aria-label="Working on">
+      {tasks.map((task) => {
+        const on = task.id === shownId;
+        return (
+          <li key={task.id}>
+            <button type="button" role="radio" aria-checked={on} ref={on ? chosen : undefined} className="focus-task" onClick={() => onPick(task.id)}>
+              <span className={`focus-task-mark ${task.status}`} title={task.status === "progress" ? "In progress" : "New"} aria-hidden="true" />
+              <span className="focus-task-title">{task.title}</span>
+              {task.starred && <Star className="focus-task-star" size={14} role="img" aria-label="starred" />}
+              {on && <Check className="focus-task-check" size={16} strokeWidth={2.5} aria-hidden="true" />}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
