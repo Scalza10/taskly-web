@@ -129,7 +129,19 @@ class TrackerAmount(BaseModel):
     amount: Annotated[int, Field(description="How much to add, in the tracker's unit.")]
 
 
+class EncounterItem(BaseModel):
+    """A small offer for the day: a web link to read, watch or try."""
+    title: Annotated[str, Field(min_length=1, max_length=200, description="What it is, in a few words.")]
+    url: Annotated[str, Field(pattern=r"^https?://\S+$", max_length=2000, description="A web link, http or https.")]
+    kind: Annotated[Literal["advance", "explore"], Field(
+        description="advance (moves an area forward) or explore (something new).")]
+    area: Annotated[str | None, Field(description="The area's name or id it belongs to. Leave out for none.")] = None
+    minutes: Annotated[int, Field(ge=1, le=30, description="About how long it takes, 1 to 30.")] = 20
+    why: Annotated[str | None, Field(max_length=300, description="One line on why it is offered.")] = None
+
+
 # Spelled out in the tool's schema rather than as a $ref, which some clients don't follow.
+EncounterItemSchema = Annotated[EncounterItem, WithJsonSchema(EncounterItem.model_json_schema())]
 QuestItemSchema = Annotated[QuestItem, WithJsonSchema(QuestItem.model_json_schema())]
 ResolutionSchema = Annotated[Resolution, WithJsonSchema(Resolution.model_json_schema())]
 TrackerAmountSchema = Annotated[TrackerAmount, WithJsonSchema(TrackerAmount.model_json_schema())]
@@ -548,6 +560,90 @@ def build(settings: Settings) -> MCPServer:
                     tasks.update_task(conn, task["id"], user["id"], due_date=r.date,
                                       due_time=task["due_time"], due_zone=task["due_zone"])
                 return result
+            return _game_call(run)
+
+    @server.tool(annotations=WRITE)
+    def log_tracker(
+        tracker: Annotated[str, Field(description="The tracker's name or id.")],
+        amount: Annotated[int, Field(description="How much to add, in the tracker's unit. Default 1.")] = 1,
+        id: Annotated[str | None, Field(max_length=100, description=(
+            "A key for this log: sending the same one again logs nothing twice. Optional."))] = None,
+        today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
+    ) -> dict:
+        """Add an amount to a tracker for today. Returns whether it was logged, the day's and the week's
+        totals, and the XP earned (a week's target met)."""
+        user = _user.get()
+        with connection() as conn:
+            def run():
+                found = game.find_tracker(conn, user["id"], tracker)
+                return game.log_tracker(conn, user["id"], found["id"], amount,
+                                        game.today_for(conn, user["id"], today), id)
+            return _game_call(run)
+
+    @server.tool(annotations=WRITE)
+    def offer_encounters(
+        encounters: Annotated[list[EncounterItemSchema], Field(max_length=2, description=(
+            "Up to 2 offers, each {title, url, kind: advance|explore, area?, minutes? (1-30, default 20), why?}."))],
+        today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
+    ) -> dict:
+        """Offer the user small encounters for today, each a web link. At most 2 a day in all. Store only
+        titles and links, never text from the user's private notes. Returns the encounters made."""
+        user = _user.get()
+        with connection() as conn:
+            def run():
+                items = [{"title": e.title, "url": e.url, "kind": e.kind, "minutes": e.minutes, "why": e.why,
+                          "area_id": e.area} for e in encounters]
+                for item in items:  # resolve names here; the game takes ids
+                    if item["area_id"]:
+                        item["area_id"] = game.find_area(conn, user["id"], item["area_id"])["id"]
+                return {"encounters": game.offer_encounters(conn, user["id"],
+                                                            game.today_for(conn, user["id"], today), items)}
+            return _game_call(run)
+
+    @server.tool(annotations=WRITE)
+    def update_encounter(
+        encounter_id: Annotated[str, Field(description="The encounter's id, from get_game.")],
+        state: Annotated[Literal["taken", "done", "skipped"] | None, Field(description=(
+            "taken (started), done (earns XP, once) or skipped. Leave out to keep."))] = None,
+        feedback: Annotated[Literal["up", "down", ""] | None, Field(description=(
+            "The user's verdict: up or down; \"\" clears it. Leave out to keep."))] = None,
+    ) -> dict:
+        """Move an encounter along or record the user's feedback. Returns the encounter and the XP earned."""
+        user = _user.get()
+        with connection() as conn:
+            kept = game.KEEP if feedback is None else {"up": 1, "down": -1, "": None}[feedback]
+            return _game_call(game.update_encounter, conn, user["id"], encounter_id, state, kept)
+
+    @server.tool(annotations=WRITE)
+    def start_boss(
+        task_id: Annotated[str, Field(description="The task that becomes the boss, from list_tasks.")],
+        area: Annotated[str, Field(description="The area's name or id the boss belongs to.")],
+        steps: Annotated[list[ItemText] | None, Field(max_length=CHECKLIST_MAX, description=(
+            "Its steps, one text each, used only when the task has no checklist yet; ignored when it has "
+            "one. Each step is a point of the boss's health."))] = None,
+        retire: Annotated[bool, Field(description="true retires the task's active boss instead of starting one.")] = False,
+        today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
+    ) -> dict:
+        """Make a task the area's boss: its checklist is its health, and ticking steps hurts it. An area has
+        one active boss; a repeating or finished task can't be one. A refusal changes nothing.
+        Returns the boss."""
+        user = _user.get()
+        with connection() as conn:
+            def run():
+                task = _my_task(conn, user["id"], task_id)
+                found = game.find_area(conn, user["id"], area)
+                if retire:
+                    return game.retire_boss(conn, user["id"], task["id"])
+                new_steps = None
+                if steps and not task["checklist"]:
+                    new_steps = _items(steps, [])
+                    task = {**task, "checklist": new_steps}  # so the game checks it, before anything is written
+                boss = game.start_boss(conn, user["id"], task, found["id"], game.today_for(conn, user["id"], today))
+                if new_steps is not None:
+                    if tasks.update_task(conn, task["id"], user["id"], checklist=new_steps) is None:
+                        raise ToolError("No such task. Task ids come from list_tasks.")
+                    boss = game.boss_view(conn, conn.execute("SELECT * FROM bosses WHERE id = ?", (boss["id"],)).fetchone())
+                return boss
             return _game_call(run)
 
     return server

@@ -4,6 +4,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from taskly import game
 from conftest import add_user, connect_agent, login, new_list, new_task
 
 HEADERS = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
@@ -37,7 +38,8 @@ def test_initialize_and_the_tools(client, token):
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list")["tools"]}
     assert set(tools) == {"list_lists", "list_tasks", "create_list", "add_tasks", "complete_task", "set_task_status",
                           "update_task", "delete_task", "rename_list", "clear_done", "delete_list", "check_item",
-                          "get_game", "plan_day", "close_day"}
+                          "get_game", "plan_day", "close_day", "log_tracker", "offer_encounters",
+                          "update_encounter", "start_boss"}
     assert tools["check_item"]["annotations"]["destructiveHint"] is False
     assert tools["check_item"]["inputSchema"]["required"] == ["task_id", "item"]
     assert tools["rename_list"]["annotations"]["destructiveHint"] is False
@@ -571,3 +573,77 @@ def test_reclosing_a_day_moves_nothing_and_a_move_keeps_the_time(client, token):
          resolutions=[{"task_id": sweep["id"], "outcome": "reschedule", "date": "2026-12-20"}])
     [task] = call(client, token, "list_tasks", list="Chores")["lists"][0]["tasks"]
     assert task["due_date"] == "2026-12-15"
+
+
+def _maria(conn):
+    return conn.execute("SELECT id FROM users WHERE username = 'maria'").fetchone()["id"]
+
+
+def test_log_tracker_by_name_answers_the_totals(client, token, conn):
+    game.set_tracker(conn, _maria(conn), "Water", unit="count", direction="at_least", target=8, period="week")
+    first = call(client, token, "log_tracker", tracker="water", amount=3, today=DAY)
+    assert first["created"] is True and first["day_total"] == 3 and first["week_total"] == 3
+    again = call(client, token, "log_tracker", tracker="Water", today=DAY)
+    assert again["day_total"] == 4
+    assert "No tracker" in call(client, token, "log_tracker", tracker="nope", today=DAY)
+    same = call(client, token, "log_tracker", tracker="Water", id="log-1", today=DAY)
+    assert call(client, token, "log_tracker", tracker="Water", id="log-1", today=DAY)["created"] is False
+    assert same["created"] is True
+
+
+def test_offer_encounters_needs_a_web_link(client, token):
+    good = {"title": "Read", "url": "https://example.com/a", "kind": "explore"}
+    for url in ("javascript:alert(1)", "ftp://example.com/x"):
+        assert "url" in call(client, token, "offer_encounters", today=DAY, encounters=[{**good, "url": url}])
+    assert "encounters" in call(client, token, "offer_encounters", today=DAY, encounters=[good, good, good])
+    offered = call(client, token, "offer_encounters", today=DAY, encounters=[good])
+    assert offered["encounters"][0]["title"] == "Read" and offered["encounters"][0]["minutes"] == 20
+
+
+def test_doing_an_encounter_pays_five(client, token):
+    item = {"title": "Read", "url": "https://example.com/a", "kind": "advance"}
+    [enc] = call(client, token, "offer_encounters", today=DAY, encounters=[item])["encounters"]
+    taken = call(client, token, "update_encounter", encounter_id=enc["id"], state="taken", feedback="up")
+    assert taken["state"] == "taken" and taken["feedback"] == 1 and taken["xp"] == 0
+    kept = call(client, token, "update_encounter", encounter_id=enc["id"], state="done")
+    assert kept["feedback"] == 1 and kept["xp"] == 5
+    cleared = call(client, token, "update_encounter", encounter_id=enc["id"], feedback="")
+    assert cleared["feedback"] is None and cleared["xp"] == 0
+    assert call(client, token, "update_encounter", encounter_id=enc["id"], feedback="down")["feedback"] == -1
+    assert call(client, token, "get_game", today=DAY)["hero"]["xp"] == 5
+    assert "No encounter" in call(client, token, "update_encounter", encounter_id="zzz", state="done")
+
+
+def test_start_boss_with_steps_then_ticking_them_defeats_it(client, token, conn):
+    game.set_area(conn, _maria(conn), "Health")
+    work = new_list(client, "Work")
+    task = new_task(client, work["id"], "Ship it")
+    boss = call(client, token, "start_boss", task_id=task["id"], area="health", today=DAY,
+                steps=["One", "Two", "Three"])
+    assert boss["max_hp"] == 3 and boss["hp"] == 3 and boss["status"] == "active"
+    for step in ("One", "Two", "Three"):
+        call(client, token, "check_item", task_id=task["id"], item=step, today=DAY)
+    state = call(client, token, "get_game", today=DAY)
+    assert state["trophies"][0]["max_hp"] == 3
+
+
+def test_a_refused_start_boss_leaves_the_task_alone(client, token, conn):
+    game.set_area(conn, _maria(conn), "Health")
+    work = new_list(client, "Work")
+    task = new_task(client, work["id"], "Daily")
+    call(client, token, "update_task", task_id=task["id"], due_date="2026-12-10", repeat="FREQ=DAILY")
+    assert "end" in call(client, token, "start_boss", task_id=task["id"], area="Health", steps=["a"], today=DAY)
+    [after] = call(client, token, "list_tasks", list="Work")["lists"][0]["tasks"]
+    assert after["checklist"] == []
+    assert "No area" in call(client, token, "start_boss", task_id=task["id"], area="zzz", steps=["a"], today=DAY)
+    plain = new_task(client, work["id"], "Plain")
+    assert "checklist" in call(client, token, "start_boss", task_id=plain["id"], area="Health", today=DAY)
+
+
+def test_start_boss_retire(client, token, conn):
+    game.set_area(conn, _maria(conn), "Health")
+    work = new_list(client, "Work")
+    task = new_task(client, work["id"], "Ship it")
+    call(client, token, "start_boss", task_id=task["id"], area="Health", today=DAY, steps=["a", "b"])
+    retired = call(client, token, "start_boss", task_id=task["id"], area="Health", retire=True)
+    assert retired["status"] == "retired"
