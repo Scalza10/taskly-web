@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from conftest import add_user
-from taskly import game
+from taskly import game, lists, tasks
 
 
 @pytest.fixture
@@ -110,3 +110,145 @@ def test_a_log_day_must_be_a_calendar_date(conn, uid):
             game.log_tracker(conn, uid, tid, 1, bad)
     with pytest.raises(game.GameError):
         game.today_for(conn, uid, "2026-W50-4")
+
+
+D = "2026-12-10"
+
+
+def _task(conn, uid, title, done=False):
+    list_id = conn.execute("SELECT id FROM lists WHERE owner_id = ?", (uid,)).fetchone()
+    list_id = list_id[0] if list_id else lists.create_list(conn, "Home", uid)
+    task_id = f"t-{title}"
+    tasks.create_task(conn, task_id, list_id, title, uid)
+    if done:
+        conn.execute("UPDATE tasks SET status = 'done', done_by = ? WHERE id = ?", (uid, task_id))
+        conn.commit()
+    return task_id
+
+
+def _ledger(conn):
+    return {r["source_key"]: (r["area_id"], r["xp"]) for r in conn.execute("SELECT * FROM xp_ledger")}
+
+
+def test_planning_three_quests_and_finishing_them_by_hand_clears_the_day(conn, uid):
+    ids = [_task(conn, uid, n, done=True) for n in "abc"]
+    day = game.plan(conn, uid, D, [{"task_id": i, "area_id": None} for i in ids], [])
+    assert day["verdict"] == "cleared" and day["cleared"] and not day["closed"]
+    assert [q["outcome"] for q in day["quests"]] == ["done"] * 3
+    assert game.day_of(conn, uid, "2026-12-11")["quests"] == []
+
+
+def test_a_quest_added_to_a_cleared_day_is_a_bonus(conn, uid):
+    game.plan(conn, uid, D, [{"task_id": _task(conn, uid, "a", True), "area_id": None}], [])
+    day = game.plan(conn, uid, D, [{"task_id": _task(conn, uid, "b"), "area_id": None}], [])
+    assert day["quests"][1]["kind"] == "bonus" and day["verdict"] == "cleared"
+
+
+def test_a_done_task_planned_counts_as_done_at_once(conn, uid):
+    t = _task(conn, uid, "a", True)
+    day = game.plan(conn, uid, D, [{"task_id": t, "area_id": None}, {"task_id": t, "area_id": None}], [])
+    assert len(day["quests"]) == 1
+    assert day["quests"][0]["outcome"] == "done" and day["quests"][0]["done_by"] == uid and day["cleared"]
+
+
+def test_removing_a_done_quest_is_refused(conn, uid):
+    t = _task(conn, uid, "a", True)
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    with pytest.raises(game.GameError):
+        game.plan(conn, uid, D, [], [t])
+    with pytest.raises(game.NotFound):
+        game.plan(conn, uid, D, [], ["nope"])
+    with pytest.raises(game.NotFound):
+        game.plan(conn, uid, D, [{"task_id": "nope", "area_id": None}], [])
+    open_t = _task(conn, uid, "b")
+    game.plan(conn, uid, D, [{"task_id": open_t, "area_id": None}], [])
+    assert len(game.plan(conn, uid, D, [], [open_t])["quests"]) == 1
+
+
+def test_closing_needs_every_open_quest_resolved(conn, uid):
+    a, b = _task(conn, uid, "Alpha"), _task(conn, uid, "Beta")
+    game.plan(conn, uid, D, [{"task_id": a, "area_id": None}, {"task_id": b, "area_id": None}], [])
+    with pytest.raises(game.GameError) as e:
+        game.close_day(conn, uid, D, [{"task_id": a, "outcome": "drop"}], None)
+    assert "Resolve these first" in str(e.value) and "Beta" in str(e.value) and "Alpha" not in str(e.value)
+    day = game.day_of(conn, uid, D)
+    assert not day["closed"] and all(q["outcome"] is None for q in day["quests"])
+    for bad in ({"task_id": a, "outcome": "explode"}, {"task_id": a, "outcome": "reschedule", "date": "x"}):
+        with pytest.raises(game.GameError):
+            game.close_day(conn, uid, D, [bad, {"task_id": b, "outcome": "drop"}], None)
+
+
+@pytest.mark.xfail(reason="hook arrives in Task 5", strict=True)
+def test_a_carried_quest_closes_only_on_its_new_day(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    closed = game.close_day(conn, uid, D, [{"task_id": t, "outcome": "carry"}], None)
+    assert closed["quests"][0]["outcome"] == "carried" and closed["verdict"] == "rested" and not closed["cleared"]
+    tomorrow = game.day_of(conn, uid, "2026-12-11")
+    assert tomorrow["quests"][0]["carried_from"] == closed["quests"][0]["id"]
+    tasks.update_task(conn, t, uid, status="done")
+    assert game.day_of(conn, uid, D)["quests"][0]["outcome"] == "carried"
+    after = game.day_of(conn, uid, "2026-12-11")
+    assert after["quests"][0]["outcome"] == "done" and after["cleared"]
+
+
+def test_carry_makes_a_quest_on_the_next_day_once(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    game.plan(conn, uid, "2026-12-11", [{"task_id": t, "area_id": None}], [])
+    r = game.close_day(conn, uid, D, [{"task_id": t, "outcome": "carry"}], "ok")
+    assert r["closed"] and r["closed_by"] == "user" and r["summary"] == "ok" and r["xp_today"] == 0
+    assert len(game.day_of(conn, uid, "2026-12-11")["quests"]) == 1
+
+
+def test_closing_twice_replaces_only_the_summary(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    game.close_day(conn, uid, D, [{"task_id": t, "outcome": "drop"}], "first")
+    r = game.close_day(conn, uid, D, [{"task_id": t, "outcome": "carry"}], "second", closed_by="auto")
+    assert r["summary"] == "second" and r["closed_by"] == "user" and r["quests"][0]["outcome"] == "dropped"
+    assert game.day_of(conn, uid, "2026-12-11")["quests"] == []
+    with pytest.raises(game.GameError):
+        game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+
+
+def test_a_quest_whose_task_is_gone_is_dropped_unnamed(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    conn.execute("DELETE FROM tasks WHERE id = ?", (t,))
+    conn.commit()
+    assert game.close_day(conn, uid, D, [], None)["quests"][0]["outcome"] == "dropped"
+
+
+def test_days_before_yesterday_close_themselves_and_their_quests_lapse(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, "2026-12-08", [{"task_id": t, "area_id": None}], [])
+    game.settle(conn, uid, D)
+    day = game.day_of(conn, uid, "2026-12-08")
+    assert day["closed"] and day["closed_by"] == "auto" and day["quests"][0]["outcome"] == "lapsed"
+    assert [w["task_id"] for w in game.waiting(conn, uid, D)] == [t]
+    conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (t,))
+    assert game.waiting(conn, uid, D) == []
+    assert game.waiting(conn, uid, "2026-12-20") == []
+
+
+def test_yesterday_stays_open_for_a_late_debrief(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, "2026-12-09", [{"task_id": t, "area_id": None}], [])
+    game.settle(conn, uid, D)
+    day = game.day_of(conn, uid, "2026-12-09")
+    assert not day["closed"] and day["quests"][0]["outcome"] is None
+    with pytest.raises(game.GameError):
+        game.settle(conn, uid, "2026-W50-4")
+
+
+def test_a_cleared_day_pays_the_hero_and_each_area_once(conn, uid):
+    health = game.set_area(conn, uid, "Health")["id"]
+    ids = [_task(conn, uid, n, True) for n in "abc"]
+    day = game.plan(conn, uid, D, [{"task_id": ids[0], "area_id": health}, {"task_id": ids[1], "area_id": "health"},
+                                   {"task_id": ids[2], "area_id": None}], [])
+    assert _ledger(conn) == {f"day:{day['id']}": (None, 10), f"day:{day['id']}:{health}": (health, 5)}
+    game.plan(conn, uid, D, [{"task_id": _task(conn, uid, "d", True), "area_id": health}], [])
+    game.close_day(conn, uid, D, [], None)
+    assert len(_ledger(conn)) == 2
+    assert game.close_day(conn, uid, D, [], None)["xp_today"] == 15

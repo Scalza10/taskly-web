@@ -302,3 +302,175 @@ def log_tracker(conn: sqlite3.Connection, user_id: int, tracker_id: str, amount:
     day_total, week_total = _totals(conn, tracker_id, day)
     xp = _settle_tracker_week(conn, user_id, tracker_id, day) if created else 0
     return {"created": created, "day_total": day_total, "week_total": week_total, "xp": xp}
+
+
+# ---- days and quests ----
+
+_RESOLUTIONS = {"carry": "carried", "reschedule": "rescheduled", "drop": "dropped"}
+
+
+def _day_row(conn: sqlite3.Connection, user_id: int, day: str):
+    _check_day(day)
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO days (user_id, day) VALUES (?, ?)", (user_id, day))
+    return conn.execute("SELECT * FROM days WHERE user_id = ? AND day = ?", (user_id, day)).fetchone()
+
+
+def _quest_rows(conn: sqlite3.Connection, day_id: int) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM day_quests WHERE day_id = ? ORDER BY position, id", (day_id,)).fetchall()
+
+
+def _day_dict(conn: sqlite3.Connection, row) -> dict:
+    quests = [{"id": q["id"], "task_id": q["task_id"], "title": q["title"], "area_id": q["area_id"], "kind": q["kind"],
+               "outcome": q["outcome"], "done_by": q["done_by"], "carried_from": q["carried_from"]}
+              for q in _quest_rows(conn, row["id"])]
+    return {"id": row["id"], "day": row["day"], "verdict": game_rules.day_verdict(quests),
+            "cleared": row["cleared_at"] is not None, "closed": row["closed_at"] is not None,
+            "closed_by": row["closed_by"], "summary": row["summary"], "quests": quests}
+
+
+def day_of(conn: sqlite3.Connection, user_id: int, day: str) -> dict:
+    return _day_dict(conn, _day_row(conn, user_id, day))
+
+
+def _settle_day(conn: sqlite3.Connection, day_id: int) -> None:
+    """Clears the day once, and pays it. Runs in the caller's transaction."""
+    row = conn.execute("SELECT * FROM days WHERE id = ?", (day_id,)).fetchone()
+    if row is None or row["cleared_at"] is not None:
+        return
+    quests = _quest_rows(conn, day_id)
+    if game_rules.day_verdict([dict(q) for q in quests]) != "cleared":
+        return
+    conn.execute("UPDATE days SET cleared_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND cleared_at IS NULL",
+                 (day_id,))
+    done_areas = [q["area_id"] for q in quests if q["kind"] == "quest" and q["outcome"] == "done"]
+    for area_id, key, xp in game_rules.day_awards(day_id, done_areas):
+        conn.execute("INSERT OR IGNORE INTO xp_ledger (user_id, area_id, source, source_key, xp, day) VALUES (?, ?, 'day', ?, ?, ?)",
+                     (row["user_id"], area_id, key, xp, row["day"]))
+
+
+def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remove: list[str]) -> dict:
+    drow = _day_row(conn, user_id, day)
+    if drow["closed_at"] is not None and (add or remove):
+        raise GameError(f"{day} is closed; its quests can't change")
+    removals = []
+    for task_id in remove:
+        quest = conn.execute("SELECT * FROM day_quests WHERE day_id = ? AND task_id = ?", (drow["id"], task_id)).fetchone()
+        if quest is None:
+            raise NotFound(f"Task {task_id!r} is not planned on {day}")
+        if quest["outcome"] == "done":
+            raise GameError(f"{quest['title']!r} is already done and can't be removed")
+        removals.append(quest["id"])
+    additions = []
+    for item in add:
+        task_id = item.get("task_id") if isinstance(item, dict) else None
+        if not isinstance(task_id, str) or not task_id:
+            raise GameError("each quest to add needs a task_id")
+        task = conn.execute("SELECT id, title, status, done_by FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise NotFound(f"No task {task_id!r}")
+        area_ref = item.get("area_id")
+        area_id = find_area(conn, user_id, area_ref)["id"] if area_ref else None
+        additions.append((task, area_id))
+    with conn:
+        for quest_id in removals:
+            conn.execute("DELETE FROM day_quests WHERE id = ?", (quest_id,))
+        cleared = conn.execute("SELECT cleared_at FROM days WHERE id = ?", (drow["id"],)).fetchone()[0] is not None
+        for task, area_id in additions:
+            if conn.execute("SELECT 1 FROM day_quests WHERE day_id = ? AND task_id = ?", (drow["id"], task["id"])).fetchone():
+                continue
+            position = conn.execute("SELECT COALESCE(MAX(position) + 1, 0) FROM day_quests WHERE day_id = ?",
+                                    (drow["id"],)).fetchone()[0]
+            done = task["status"] == "done"
+            conn.execute(
+                """INSERT INTO day_quests (day_id, task_id, area_id, title, kind, outcome, done_by, resolved_at, position)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (drow["id"], task["id"], area_id, task["title"], "bonus" if cleared else "quest",
+                 "done" if done else None, (task["done_by"] or user_id) if done else None,
+                 _stamp() if done else None, position))
+        _settle_day(conn, drow["id"])
+    return day_of(conn, user_id, day)
+
+
+def _xp_today(conn: sqlite3.Connection, user_id: int, day: str) -> int:
+    return conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ? AND day = ?", (user_id, day)).fetchone()[0]
+
+
+def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: list[dict], summary: str | None,
+              closed_by: str = "user") -> dict:
+    drow = _day_row(conn, user_id, day)
+    summary = (summary or "").strip() or None
+    if closed_by not in ("user", "auto"):
+        raise GameError("closed_by must be user or auto")
+    if drow["closed_at"] is not None:
+        if summary is not None:
+            with conn:
+                conn.execute("UPDATE days SET summary = ? WHERE id = ?", (summary, drow["id"]))
+        return {**day_of(conn, user_id, day), "xp_today": _xp_today(conn, user_id, day)}
+    open_quests = [q for q in _quest_rows(conn, drow["id"]) if q["outcome"] is None]
+    by_task: dict[str, dict] = {}
+    for r in resolutions:
+        outcome, task_id = r.get("outcome"), r.get("task_id")
+        if outcome not in _RESOLUTIONS:
+            raise GameError("outcome must be one of carry, reschedule, drop")
+        if r.get("date") is not None:
+            _check_day(r["date"])
+        by_task[task_id] = r
+    unnamed = [q["title"] for q in open_quests if q["task_id"] is not None and q["task_id"] not in by_task]
+    if unnamed:
+        raise GameError("Resolve these first: " + ", ".join(unnamed))
+    open_tasks = {q["task_id"] for q in open_quests}
+    stray = [t for t in by_task if t not in open_tasks]
+    if stray:
+        raise GameError(f"Not an open quest on {day}: {', '.join(map(str, stray))}")
+    with conn:
+        for q in open_quests:
+            r = by_task.get(q["task_id"]) if q["task_id"] is not None else None
+            outcome = _RESOLUTIONS[r["outcome"]] if r else "dropped"
+            conn.execute("UPDATE day_quests SET outcome = ?, resolved_at = ? WHERE id = ?", (outcome, _stamp(), q["id"]))
+            if outcome == "carried":
+                next_day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+                nrow = _day_row_in(conn, user_id, next_day)
+                position = conn.execute("SELECT COALESCE(MAX(position) + 1, 0) FROM day_quests WHERE day_id = ?",
+                                        (nrow["id"],)).fetchone()[0]
+                conn.execute(
+                    """INSERT OR IGNORE INTO day_quests (day_id, task_id, area_id, title, kind, carried_from, position)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (nrow["id"], q["task_id"], q["area_id"], q["title"],
+                     "bonus" if nrow["cleared_at"] is not None else "quest", q["id"], position))
+        _settle_day(conn, drow["id"])
+        conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = ?, summary = ? WHERE id = ?",
+                     (closed_by, summary, drow["id"]))
+    return {**day_of(conn, user_id, day), "xp_today": _xp_today(conn, user_id, day)}
+
+
+def _day_row_in(conn: sqlite3.Connection, user_id: int, day: str):
+    """The day's row, made if needed, inside the caller's transaction."""
+    conn.execute("INSERT OR IGNORE INTO days (user_id, day) VALUES (?, ?)", (user_id, day))
+    return conn.execute("SELECT * FROM days WHERE user_id = ? AND day = ?", (user_id, day)).fetchone()
+
+
+def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
+    """Closes every day before yesterday that is still open; what it left undecided lapses."""
+    _check_day(today)
+    cutoff = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    stale = conn.execute("SELECT id FROM days WHERE user_id = ? AND closed_at IS NULL AND day < ?", (user_id, cutoff)).fetchall()
+    with conn:
+        for row in stale:
+            conn.execute("UPDATE day_quests SET outcome = 'lapsed', resolved_at = ? WHERE day_id = ? AND outcome IS NULL",
+                         (_stamp(), row["id"]))
+            _settle_day(conn, row["id"])
+            conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = 'auto' WHERE id = ?",
+                         (row["id"],))
+
+
+def waiting(conn: sqlite3.Connection, user_id: int, today: str) -> list[dict]:
+    """Quests that lapsed in the last 7 days and still wait: the task exists and isn't done."""
+    _check_day(today)
+    since = (date.fromisoformat(today) - timedelta(days=7)).isoformat()
+    rows = conn.execute(
+        """SELECT q.id, q.task_id, q.title, q.area_id, d.day FROM day_quests q
+           JOIN days d ON d.id = q.day_id JOIN tasks t ON t.id = q.task_id
+           WHERE d.user_id = ? AND q.outcome = 'lapsed' AND d.day >= ? AND d.day <= ? AND t.status <> 'done'
+           ORDER BY d.day DESC, q.position, q.id""", (user_id, since, today)).fetchall()
+    return [dict(r) for r in rows]
