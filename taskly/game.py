@@ -744,3 +744,133 @@ def update_encounter(conn: sqlite3.Connection, user_id: int, encounter_id: str, 
                 "INSERT OR IGNORE INTO xp_ledger (user_id, area_id, source, source_key, xp, day) VALUES (?, ?, 'encounter', ?, ?, ?)",
                 (user_id, row["area_id"], encounter_id, game_rules.ENCOUNTER_XP, today)).rowcount
     return {**_encounter_dict(conn.execute("SELECT * FROM encounters WHERE id = ?", (encounter_id,)).fetchone()), "xp": xp}
+
+
+# ---- the whole game, for agents and the page ----
+
+_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def _periods(today: str) -> dict[str, tuple[str, str]]:
+    d = date.fromisoformat(today)
+    monday = d - timedelta(days=d.weekday())
+    next_month = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return {"week": (monday.isoformat(), (monday + timedelta(days=6)).isoformat()),
+            "month": (d.replace(day=1).isoformat(), (next_month - timedelta(days=1)).isoformat()),
+            "year": (date(d.year, 1, 1).isoformat(), date(d.year, 12, 31).isoformat())}
+
+
+def _area_state(conn: sqlite3.Connection, user_id: int, row, periods: dict) -> dict:
+    xp = conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ? AND area_id = ?",
+                      (user_id, row["id"])).fetchone()[0]
+    level = game_rules.level_for(xp)
+    out = {"id": row["id"], "name": row["name"], "emoji": row["emoji"], "tone": row["tone"], "xp": xp, **level,
+           "roman": game_rules.roman(level["level"])}
+    for label, (start, end) in periods.items():
+        out[label] = {
+            "quests_done": conn.execute(
+                """SELECT COUNT(*) FROM day_quests q JOIN days d ON d.id = q.day_id
+                   WHERE d.user_id = ? AND q.area_id = ? AND q.outcome = 'done' AND d.day BETWEEN ? AND ?""",
+                (user_id, row["id"], start, end)).fetchone()[0],
+            "xp": conn.execute(
+                "SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ? AND area_id = ? AND day BETWEEN ? AND ?",
+                (user_id, row["id"], start, end)).fetchone()[0]}
+    return out
+
+
+def _tracker_state(conn: sqlite3.Connection, user_id: int, row, today: str, monday: date) -> dict:
+    day_total, week_total = _totals(conn, row["id"], today)
+    sunday = monday + timedelta(days=6)
+    totals = {r["day"]: r["t"] for r in conn.execute(
+        "SELECT day, SUM(amount) AS t FROM tracker_logs WHERE tracker_id = ? AND day BETWEEN ? AND ? GROUP BY day",
+        (row["id"], monday.isoformat(), sunday.isoformat()))}
+    closed = {r["day"] for r in conn.execute(
+        "SELECT day FROM days WHERE user_id = ? AND closed_by = 'user' AND day BETWEEN ? AND ? AND day >= date(?)",
+        (user_id, monday.isoformat(), sunday.isoformat(), row["created_at"]))}
+    days = [{"total": totals.get(d.isoformat(), 0), "closed": d.isoformat() in closed}
+            for d in (monday + timedelta(days=i) for i in range(7))]
+    spec = {k: row[k] for k in ("target", "period", "week_days", "direction")}
+    today_closed = conn.execute("SELECT 1 FROM days WHERE user_id = ? AND day = ? AND closed_at IS NOT NULL",
+                                (user_id, today)).fetchone() is not None
+    met = game_rules.tracker_week_met(spec, days)
+    if row["direction"] == "at_most" and row["period"] == "week" and sunday.isoformat() >= today:
+        met = False  # judged only once its week is over, as when it pays
+    return {**_tracker_dict(conn, row), "today_total": day_total, "week_total": week_total, "week_met": met,
+            "day_hit": game_rules.tracker_day_hit(row["direction"], row["target"], day_total, today_closed)}
+
+
+def state(conn: sqlite3.Connection, user_id: int, today: str) -> dict:
+    """Everything the game knows about the user on `today`. Settles first; writes nothing else except that
+    today's (empty) day row is made if it didn't exist."""
+    _check_day(today)
+    settle(conn, user_id, today)
+    prof = profile(conn, user_id)
+    settings = prof["settings"]
+    periods = _periods(today)
+
+    total_xp = conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ?", (user_id,)).fetchone()[0]
+    hero_level = game_rules.level_for(total_xp)
+    hero = {"xp": total_xp, **hero_level, "roman": game_rules.roman(hero_level["level"])}
+    areas = [_area_state(conn, user_id, r, periods) for r in conn.execute(
+        "SELECT * FROM areas WHERE user_id = ? AND archived_at IS NULL ORDER BY position, name", (user_id,))]
+
+    day_rows = conn.execute("SELECT * FROM days WHERE user_id = ?", (user_id,)).fetchall()
+    cleared_days = sum(1 for r in day_rows if r["cleared_at"] is not None)
+    rest = [_WEEKDAYS.index(x) for x in settings.get("rest_days", []) if x in _WEEKDAYS]
+    streak = game_rules.streak([{"day": r["day"], "cleared": r["cleared_at"] is not None} for r in day_rows], today, rest)
+
+    today_day = day_of(conn, user_id, today)
+    for quest in today_day["quests"]:
+        task = conn.execute("SELECT status, list_id FROM tasks WHERE id = ?", (quest["task_id"],)).fetchone() \
+            if quest["task_id"] else None
+        quest["status"] = task["status"] if task else None
+        quest["list_id"] = task["list_id"] if task else None
+
+    monday = date.fromisoformat(periods["week"][0])
+    trackers = [_tracker_state(conn, user_id, r, today, monday) for r in conn.execute(
+        "SELECT * FROM trackers WHERE user_id = ? AND archived_at IS NULL ORDER BY position, name", (user_id,))]
+
+    bosses = [boss_view(conn, r) for r in conn.execute(
+        "SELECT * FROM bosses WHERE user_id = ? AND status = 'active' ORDER BY started_on, id", (user_id,))]
+    trophies = [boss_view(conn, r) for r in conn.execute(
+        "SELECT * FROM bosses WHERE user_id = ? AND status = 'defeated' ORDER BY ended_at DESC, id LIMIT 5", (user_id,))]
+    encounters = [_encounter_dict(r) for r in conn.execute(
+        "SELECT * FROM encounters WHERE user_id = ? AND day = ? ORDER BY created_at, id", (user_id, today))]
+    feedback = [{"title": r["title"], "kind": r["kind"], "area_id": r["area_id"], "feedback": r["feedback"]}
+                for r in conn.execute("SELECT * FROM encounters WHERE user_id = ? AND feedback IS NOT NULL "
+                                      "ORDER BY updated_at DESC, id LIMIT 20", (user_id,))]
+
+    area_levels = {}
+    for r in conn.execute("SELECT id, name FROM areas WHERE user_id = ?", (user_id,)):
+        area_xp = conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ? AND area_id = ?",
+                               (user_id, r["id"])).fetchone()[0]
+        level = game_rules.level_for(area_xp)["level"]
+        area_levels[r["id"]] = area_levels[r["name"].casefold()] = level
+    rewards = []
+    for reward in settings.get("rewards", []):
+        ref = reward.get("area")
+        have = hero_level["level"] if not ref else area_levels.get(ref, area_levels.get(str(ref).casefold(), 0))
+        rewards.append({**reward, "claimed_on": reward.get("claimed_on"), "unlocked": have >= reward["level"]})
+
+    recent = []
+    for r in conn.execute("SELECT * FROM days WHERE user_id = ? AND day <= ? ORDER BY day DESC LIMIT 7", (user_id, today)):
+        quests = [dict(q) for q in _quest_rows(conn, r["id"])]
+        recent.append({"day": r["day"], "verdict": game_rules.day_verdict(quests), "summary": r["summary"]})
+
+    if today_day["cleared"] or conn.execute(
+            "SELECT 1 FROM bosses WHERE user_id = ? AND status = 'defeated' AND date(ended_at) = ?", (user_id, today)).fetchone():
+        pose = "victory"
+    elif today_day["closed"]:
+        pose = "rest"
+    else:
+        pose = "idle"
+
+    return {"today": today, "time_zone": prof["time_zone"], "daily_quest_count": prof["daily_quest_count"],
+            "settings": settings, "hero": hero, "areas": areas,
+            "compound": {"cleared_days": cleared_days, "value": game_rules.compound(cleared_days),
+                         "label": game_rules.compound_label(cleared_days)},
+            "streak": streak, "day": today_day, "waiting": waiting(conn, user_id, today), "bosses": bosses,
+            "trophies": trophies, "trackers": trackers, "encounters": encounters, "feedback": feedback,
+            "rewards": rewards, "recent_days": recent,
+            "knight": {"armor": game_rules.armor_tier(hero_level["level"]),
+                       "props": game_rules.props(hero_level["level"]), "pose": pose}}

@@ -558,3 +558,72 @@ def test_an_ended_boss_reports_its_stored_steps_not_the_live_checklist(conn, uid
     tasks.update_task(conn, t["id"], uid, checklist=[{"id": "x", "text": "x", "done": True}])
     view = game.boss_view(conn, conn.execute("SELECT * FROM bosses").fetchone())
     assert (view["status"], view["hp"], view["max_hp"]) == ("retired", 4, 4)
+
+
+def test_state_of_a_new_player(conn, uid):
+    s = game.state(conn, uid, D)
+    assert s["today"] == D and s["daily_quest_count"] == 3 and s["time_zone"] is None
+    assert (s["hero"]["level"], s["hero"]["xp"], s["hero"]["need"], s["hero"]["roman"]) == (1, 0, 30, "I")
+    assert s["compound"] == {"cleared_days": 0, "value": 1.0, "label": "×1.00"}
+    assert s["knight"] == {"armor": "leather", "props": [], "pose": "idle"}
+    assert s["day"]["quests"] == [] and s["areas"] == [] and s["trackers"] == [] and s["bosses"] == []
+    assert s["streak"] == {"streak": 0, "best": 0, "shields": 0}
+
+
+def test_state_after_a_cleared_day(conn, uid):
+    t = _task(conn, uid, "a", True)
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    s = game.state(conn, uid, D)
+    assert s["hero"]["xp"] == 10 and s["compound"]["label"] == "×1.01" and s["knight"]["pose"] == "victory"
+    q = s["day"]["quests"][0]
+    assert q["status"] == "done" and q["list_id"]
+    assert s["recent_days"] == [{"day": D, "verdict": "cleared", "summary": None}]
+    conn.execute("DELETE FROM tasks WHERE id = ?", (t,))
+    conn.commit()
+    q = game.state(conn, uid, D)["day"]["quests"][0]
+    assert q["status"] is None and q["list_id"] is None
+
+
+def test_state_pose_is_rest_for_a_closed_uncleared_day(conn, uid):
+    game.close_day(conn, uid, D, [], None)
+    assert game.state(conn, uid, D)["knight"]["pose"] == "rest"
+
+
+def test_state_counts_progress_per_area_for_the_week_month_and_year(conn, uid):
+    game.set_area(conn, uid, "Work", emoji="w")
+    game.set_area(conn, uid, "Old", archived=True)
+    for day, names in (("2026-12-10", "ab"), ("2026-12-01", "cd"), ("2026-03-02", "e")):
+        ids = [_task(conn, uid, n, True) for n in names]
+        game.plan(conn, uid, day, [{"task_id": i, "area_id": "Work"} for i in ids], [])
+    s = game.state(conn, uid, D)
+    assert [a["name"] for a in s["areas"]] == ["Work"]
+    a = s["areas"][0]
+    assert a["xp"] == 15 and (a["week"], a["month"], a["year"]) == (
+        {"quests_done": 2, "xp": 5}, {"quests_done": 4, "xp": 10}, {"quests_done": 5, "xp": 15})
+    assert (a["level"], a["into"], a["need"], a["roman"]) == (1, 15, 30, "I")
+    assert s["hero"]["xp"] == 45 and s["compound"]["cleared_days"] == 3
+
+
+def test_state_tracker_totals_and_week_met(conn, uid):
+    tid = game.set_tracker(conn, uid, "Pages", unit="pages", direction="at_least", target=5, period="day", week_days=1)["id"]
+    s = game.state(conn, uid, D)["trackers"][0]
+    assert (s["today_total"], s["week_total"], s["week_met"], s["day_hit"]) == (0, 0, False, False)
+    game.log_tracker(conn, uid, tid, 5, D)
+    game.close_day(conn, uid, D, [], None)
+    s = game.state(conn, uid, D)["trackers"][0]
+    assert (s["today_total"], s["week_total"], s["week_met"], s["day_hit"]) == (5, 5, True, True)
+    assert s["id"] == tid and s["name"] == "Pages"
+
+
+def test_rewards_unlock_at_their_level(conn, uid):
+    game.set_area(conn, uid, "Work")
+    game.update_profile(conn, uid, settings={"rewards": [
+        {"id": "r1", "level": 2, "text": "A coffee"},
+        {"id": "r2", "level": 2, "area": "Work", "text": "A book"},
+        {"id": "r3", "level": 5, "text": "A trip", "claimed_on": "2026-12-01"}]})
+    assert [(r["id"], r["unlocked"]) for r in game.state(conn, uid, D)["rewards"]] == [("r1", False), ("r2", False), ("r3", False)]
+    conn.execute("INSERT INTO xp_ledger (user_id, area_id, source, source_key, xp, day) VALUES (?, NULL, 'day', 'x', 30, ?)", (uid, D))
+    conn.commit()
+    rewards = {r["id"]: r for r in game.state(conn, uid, D)["rewards"]}
+    assert rewards["r1"]["unlocked"] is True and rewards["r2"]["unlocked"] is False and rewards["r3"]["unlocked"] is False
+    assert rewards["r3"]["claimed_on"] == "2026-12-01" and rewards["r1"]["claimed_on"] is None
