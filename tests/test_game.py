@@ -178,7 +178,6 @@ def test_closing_needs_every_open_quest_resolved(conn, uid):
             game.close_day(conn, uid, D, [bad, {"task_id": b, "outcome": "drop"}], None)
 
 
-@pytest.mark.xfail(reason="hook arrives in Task 5", strict=True)
 def test_a_carried_quest_closes_only_on_its_new_day(conn, uid):
     t = _task(conn, uid, "a")
     game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
@@ -278,3 +277,82 @@ def test_malformed_resolutions_and_ids_are_game_errors(conn, uid):
 
 def test_no_resolutions_at_all_means_none(conn, uid):
     assert game.close_day(conn, uid, D, None, None)["closed"]
+
+
+# ---- the hook: finishing a task closes its quests ----
+
+def _xp_sum(conn, user_id):
+    return conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ?", (user_id,)).fetchone()[0]
+
+
+def test_finishing_a_planned_task_clears_the_day(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, uid, status="done")
+    day = game.day_of(conn, uid, D)
+    assert day["quests"][0]["outcome"] == "done" and day["quests"][0]["done_by"] == uid
+    assert day["cleared"] and _xp_sum(conn, uid) == 10
+
+
+def test_the_last_checklist_tick_clears_the_day(conn, uid):
+    t = _task(conn, uid, "a")
+    tasks.update_task(conn, t, uid, checklist=[{"id": "c1", "text": "one", "done": False}])
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, uid, check=("c1", True))
+    assert game.day_of(conn, uid, D)["cleared"]
+
+
+def test_reopen_and_finish_again_pays_once(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, uid, status="done")
+    paid = _xp_sum(conn, uid)
+    tasks.update_task(conn, t, uid, done=False)
+    assert game.day_of(conn, uid, D)["cleared"]
+    tasks.update_task(conn, t, uid, status="done")
+    assert _xp_sum(conn, uid) == paid == 10 and game.day_of(conn, uid, D)["cleared"]
+
+
+def test_a_list_member_finishing_closes_marias_quest(settings, conn, uid):
+    ana = add_user(settings, "ana")["id"]
+    t = _task(conn, uid, "a")
+    list_id = conn.execute("SELECT list_id FROM tasks WHERE id = ?", (t,)).fetchone()[0]
+    lists.add_member(conn, list_id, ana)
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, ana, status="done")
+    assert game.day_of(conn, uid, D)["quests"][0]["done_by"] == ana
+    assert _xp_sum(conn, uid) == 10 and _xp_sum(conn, ana) == 0
+
+
+def test_a_repeating_quest_still_makes_its_next_task(conn, uid):
+    t = _task(conn, uid, "a")
+    tasks.update_task(conn, t, uid, due_date="2026-12-10", repeat="FREQ=DAILY")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, uid, status="done", finished_on=D)
+    assert conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 2
+    assert game.day_of(conn, uid, D)["cleared"]
+
+
+def test_finishing_with_no_game_rows_writes_nothing(conn, uid):
+    t = _task(conn, uid, "a")
+    before = [conn.execute(f"SELECT COUNT(*) FROM {n}").fetchone()[0]
+              for n in ("days", "day_quests", "xp_ledger", "game_profiles")]
+    tasks.update_task(conn, t, uid, status="done")
+    after = [conn.execute(f"SELECT COUNT(*) FROM {n}").fetchone()[0]
+             for n in ("days", "day_quests", "xp_ledger", "game_profiles")]
+    assert after == before
+
+
+def test_a_finish_at_night_counts_on_the_users_day(conn, uid, monkeypatch):
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 11, 2, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(game, "datetime", Fixed)
+    game.update_profile(conn, uid, time_zone="America/New_York")
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, uid, status="done")
+    days = {r[0] for r in conn.execute("SELECT day FROM xp_ledger WHERE user_id = ?", (uid,))}
+    assert days == {"2026-12-10"}

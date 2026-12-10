@@ -349,6 +349,24 @@ def _settle_day(conn: sqlite3.Connection, day_id: int) -> None:
                      (row["user_id"], area_id, key, xp, row["day"]))
 
 
+def task_finished(conn: sqlite3.Connection, task: dict, user_id: int) -> None:
+    """A task was just finished: its open quests on open days are done, and those days may clear.
+    Called inside tasks.update_task's transaction, on every finish, so it is plain SQL that can't
+    raise, never commits, and writes nothing when the task is no one's quest. The XP goes to the
+    quest's owner (the day's user); user_id, the finisher, is only recorded as done_by."""
+    days = [r[0] for r in conn.execute(
+        """SELECT DISTINCT q.day_id FROM day_quests q JOIN days d ON d.id = q.day_id
+           WHERE q.task_id = ? AND q.outcome IS NULL AND d.closed_at IS NULL""", (task["id"],))]
+    if not days:
+        return
+    conn.execute(
+        """UPDATE day_quests SET outcome = 'done', done_by = ?, resolved_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+           WHERE task_id = ? AND outcome IS NULL AND day_id IN (SELECT id FROM days WHERE closed_at IS NULL)""",
+        (user_id, task["id"]))
+    for day_id in days:
+        _settle_day(conn, day_id)
+
+
 def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remove: list[str]) -> dict:
     drow = _day_row(conn, user_id, day)
     if drow["closed_at"] is not None and (add or remove):

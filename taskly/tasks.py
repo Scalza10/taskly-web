@@ -11,6 +11,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from . import checklist as checklists
+from . import game
 from . import repeats
 
 # update_task: leave this field as it is (None for due_date means "no due date", for notes "no notes",
@@ -169,8 +170,10 @@ def update_task(conn: sqlite3.Connection, task_id: str, user_id: int, *, title: 
                 (*values, task_id),
             )
         after = get_task(conn, task_id)
-        if before["status"] != "done" and after["status"] == "done" and after["repeat"]:
-            _make_next(conn, after, next_id, finished_on)
+        if before["status"] != "done" and after["status"] == "done":
+            if after["repeat"]:
+                _make_next(conn, after, next_id, finished_on)
+            game.task_finished(conn, after, user_id)
     return get_task(conn, task_id)
 
 

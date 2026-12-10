@@ -521,3 +521,18 @@ def test_a_list_deleted_mid_add_member_is_a_404(client, conn, settings, monkeypa
     vanish_after_role_check(monkeypatch, conn, list_id)
     response = client.post(f"/api/lists/{list_id}/members", json={"username": "joao"})
     assert (response.status_code, response.json()["detail"]) == (404, "No such list")
+
+
+def test_finishing_a_quest_through_the_page_never_500s(client, settings):
+    from contextlib import closing
+
+    from taskly import db, game
+
+    task = new_task(client, new_list(client)["id"])
+    with closing(db.connect(settings.db_path)) as raw:
+        maria = raw.execute("SELECT id FROM users WHERE username = 'maria'").fetchone()[0]
+        game.plan(raw, maria, "2026-12-10", [{"task_id": task["id"], "area_id": None}], [])
+
+    response = client.patch(f"/api/tasks/{task['id']}", json={"status": "done"})
+
+    assert response.status_code == 200 and response.json()["status"] == "done"
