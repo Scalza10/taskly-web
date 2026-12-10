@@ -64,8 +64,8 @@ the day in the evening. The daily loop: in the morning call get_game, then plan_
 quests (add by task_id, or by title and list to make the task; area names the area it counts for);
 in the evening call close_day, naming what happened to each quest left open: carry (to tomorrow),
 reschedule (to a date, which moves the task's due date) or drop. Finish quests with complete_task as
-usual; XP comes only from closures (a finished quest, a cleared day, a defeated boss, a week's tracker
-target met), never for planning. Always pass today, the user's date, to these tools. An area has at most
+usual. XP comes only from closures: a cleared day, a defeated boss, a tracker's weekly target met, an
+encounter done. A finished quest or an ordinary task earns none; bonus quests give no XP. Always pass today, the user's date, to these tools. An area has at most
 one active boss, whose checklist is its HP. Encounters are small offers for the day and carry a link.
 Change the game's settings only after the user approves. Store only quest titles, links and game data
 here; never copy text from the user's private notes."""
@@ -488,19 +488,31 @@ def build(settings: Settings) -> MCPServer:
         with connection() as conn:
             def run():
                 the_day = day or game.today_for(conn, user["id"], today)
+                if (add or remove) and game.day_of(conn, user["id"], the_day)["closed"]:
+                    raise ToolError(f"{the_day} is closed; its quests can't change")
                 items = []
                 for item in add or []:
                     if item.task_id:
-                        task_id = _my_task(conn, user["id"], item.task_id)["id"]
+                        entry = {"task_id": _my_task(conn, user["id"], item.task_id)["id"]}
                     elif item.title and item.list:
-                        task_id = _add(conn, find_list(conn, user["id"], item.list), user["id"], item.title)["id"]
+                        entry = {"new": (find_list(conn, user["id"], item.list), item.title)}
                     else:
                         raise ToolError("Each quest to add needs a task_id, or a title and a list.")
-                    entry = {"task_id": task_id}
                     if item.area:
                         entry["area_id"] = game.find_area(conn, user["id"], item.area)["id"]
                     items.append(entry)
-                return game.plan(conn, user["id"], the_day, items, remove or [])
+                made = []  # created last, so a refusal above leaves nothing behind
+                try:
+                    for entry in items:
+                        if "new" in entry:
+                            list_id, title = entry.pop("new")
+                            entry["task_id"] = _add(conn, list_id, user["id"], title)["id"]
+                            made.append(entry["task_id"])
+                    return game.plan(conn, user["id"], the_day, items, remove or [])
+                except BaseException:
+                    for task_id in made:
+                        tasks.delete_task(conn, task_id)
+                    raise
             return _game_call(run)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True,
@@ -525,14 +537,16 @@ def build(settings: Settings) -> MCPServer:
         with connection() as conn:
             def run():
                 the_day = day or game.today_for(conn, user["id"], today)
-                for r in moved:
-                    _my_task(conn, user["id"], r.task_id)
+                before = {r.task_id: _my_task(conn, user["id"], r.task_id) for r in moved}
+                was_open = not game.day_of(conn, user["id"], the_day)["closed"]
                 amounts = [{"tracker_id": game.find_tracker(conn, user["id"], t.tracker)["id"], "amount": t.amount}
                            for t in trackers or []]
                 result = game.close_day(conn, user["id"], the_day, [r.model_dump() for r in resolutions or []],
                                         summary, "user", amounts)
-                for r in moved:
-                    tasks.update_task(conn, r.task_id, user["id"], due_date=r.date)
+                for r in moved if was_open else []:  # a day closed before moves nothing
+                    task = before[r.task_id]
+                    tasks.update_task(conn, task["id"], user["id"], due_date=r.date,
+                                      due_time=task["due_time"], due_zone=task["due_zone"])
                 return result
             return _game_call(run)
 

@@ -58,6 +58,8 @@ def test_initialize_and_the_tools(client, token):
     assert item["required"] == ["title"]
     assert "checklist" in tools["update_task"]["inputSchema"]["properties"] and "check_item" in result["instructions"]
     assert "repeat" in tools["update_task"]["inputSchema"]["properties"] and "FROM=DONE" in result["instructions"]
+    assert "encounter done" in result["instructions"] and "XP comes only from closures" in result["instructions"]
+    assert "finished quest or an ordinary task earns none" in result["instructions"]
     assert tools["get_game"]["annotations"]["readOnlyHint"] is True
     assert tools["plan_day"]["inputSchema"].get("required", []) == [] and "plan_day" in result["instructions"]
     assert tools["close_day"]["annotations"]["idempotentHint"] is True
@@ -536,3 +538,36 @@ def test_close_day_reschedule_moves_the_due_date(client, token):
     [task] = call(client, token, "list_tasks", list="Chores")["lists"][0]["tasks"]
     assert task["due_date"] == "2026-12-15"
     assert call(client, token, "close_day", today=DAY)["closed"] is True  # idempotent
+
+
+def _titles(client, token):
+    return [t["title"] for t in call(client, token, "list_tasks", list="Chores", include_done=True)["lists"][0]["tasks"]]
+
+
+def test_plan_day_that_is_refused_creates_no_task(client, token):
+    new_list(client, "Chores")
+    error = call(client, token, "plan_day", today=DAY, add=[{"title": "Orphan", "list": "Chores"},
+                                                           {"title": "y", "list": "Chores", "area": "zzz"}])
+    assert "zzz" in error and _titles(client, token) == []
+    assert "not planned" in call(client, token, "plan_day", today=DAY, remove=["abc"],
+                                 add=[{"title": "Orphan", "list": "Chores"}])
+    assert _titles(client, token) == []
+    call(client, token, "close_day", today=DAY)
+    assert "closed" in call(client, token, "plan_day", today=DAY, add=[{"title": "Orphan", "list": "Chores"}])
+    assert _titles(client, token) == []
+
+
+def test_reclosing_a_day_moves_nothing_and_a_move_keeps_the_time(client, token):
+    chores = new_list(client, "Chores")
+    sweep = new_task(client, chores["id"], "Sweep")
+    call(client, token, "update_task", task_id=sweep["id"], due_date="2026-12-10", due_time="09:30",
+         due_zone="America/New_York")
+    call(client, token, "plan_day", today=DAY, add=[{"task_id": sweep["id"]}])
+    call(client, token, "close_day", today=DAY,
+         resolutions=[{"task_id": sweep["id"], "outcome": "reschedule", "date": "2026-12-15"}])
+    [task] = call(client, token, "list_tasks", list="Chores")["lists"][0]["tasks"]
+    assert (task["due_date"], task["due_time"], task["due_zone"]) == ("2026-12-15", "09:30", "America/New_York")
+    call(client, token, "close_day", today=DAY,
+         resolutions=[{"task_id": sweep["id"], "outcome": "reschedule", "date": "2026-12-20"}])
+    [task] = call(client, token, "list_tasks", list="Chores")["lists"][0]["tasks"]
+    assert task["due_date"] == "2026-12-15"
