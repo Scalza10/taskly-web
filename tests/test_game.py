@@ -356,3 +356,153 @@ def test_a_finish_at_night_counts_on_the_users_day(conn, uid, monkeypatch):
     tasks.update_task(conn, t, uid, status="done")
     days = {r[0] for r in conn.execute("SELECT day FROM xp_ledger WHERE user_id = ?", (uid,))}
     assert days == {"2026-12-10"}
+
+
+# ---- bosses, tracker weeks, encounters ----
+
+def _boss_task(conn, uid, title="Ship it", steps=4):
+    t = _task(conn, uid, title)
+    tasks.update_task(conn, t, uid, checklist=[{"id": f"c{i}", "text": f"s{i}", "done": False} for i in range(steps)])
+    return tasks.get_task(conn, t)
+
+
+def test_a_boss_needs_steps_and_an_end(conn, uid):
+    game.set_area(conn, uid, "Work")
+    plain = tasks.get_task(conn, _task(conn, uid, "plain"))
+    with pytest.raises(game.GameError, match="checklist"):
+        game.start_boss(conn, uid, plain, "Work", D)
+    done = _boss_task(conn, uid, "finished")
+    tasks.update_task(conn, done["id"], uid, status="done")
+    with pytest.raises(game.GameError, match="done"):
+        game.start_boss(conn, uid, tasks.get_task(conn, done["id"]), "Work", D)
+    rep = _boss_task(conn, uid, "weekly")
+    tasks.update_task(conn, rep["id"], uid, due_date="2026-12-14", repeat="FREQ=WEEKLY;BYDAY=MO")
+    with pytest.raises(game.GameError, match="end"):
+        game.start_boss(conn, uid, tasks.get_task(conn, rep["id"]), "Work", D)
+    assert conn.execute("SELECT COUNT(*) FROM bosses").fetchone()[0] == 0
+
+
+def test_one_active_boss_per_area(conn, uid):
+    game.set_area(conn, uid, "Work")
+    a, b = _boss_task(conn, uid, "A"), _boss_task(conn, uid, "B")
+    view = game.start_boss(conn, uid, a, "Work", D)
+    assert view["status"] == "active" and view["hp"] == 4 and view["max_hp"] == 4 and view["ended_at"] is None
+    with pytest.raises(game.GameError, match="Work"):
+        game.start_boss(conn, uid, b, "Work", D)
+    game.set_area(conn, uid, "Body")
+    with pytest.raises(game.GameError, match="already a boss"):
+        game.start_boss(conn, uid, a, "Body", D)
+    tasks.update_task(conn, a["id"], uid, check=("c0", True))
+    row = conn.execute("SELECT * FROM bosses").fetchone()
+    assert game.boss_view(conn, row)["hp"] == 3
+    retired = game.retire_boss(conn, uid, a["id"])
+    assert retired["status"] == "retired" and retired["ended_at"] and _xp_sum(conn, uid) == 0
+    assert game.start_boss(conn, uid, b, "Work", D)["status"] == "active"
+    with pytest.raises(game.NotFound):
+        game.retire_boss(conn, uid, a["id"])
+
+
+def test_ticking_every_step_defeats_the_boss_and_pays_once(conn, uid):
+    area = game.set_area(conn, uid, "Work")["id"]
+    t = _boss_task(conn, uid)
+    boss = game.start_boss(conn, uid, t, "Work", D)
+    for i in range(4):
+        tasks.update_task(conn, t["id"], uid, check=(f"c{i}", True))
+    view = game.boss_view(conn, conn.execute("SELECT * FROM bosses").fetchone())
+    assert view["status"] == "defeated" and view["hp"] == 0 and view["max_hp"] == 4 and view["ended_at"]
+    assert _ledger(conn) == {boss["id"]: (area, 40)}
+    tasks.update_task(conn, t["id"], uid, done=False)
+    tasks.update_task(conn, t["id"], uid, status="done")
+    assert _xp_sum(conn, uid) == 40
+
+
+def test_a_boss_whose_task_is_gone_is_retired(conn, uid):
+    game.set_area(conn, uid, "Work")
+    t = _boss_task(conn, uid)
+    game.start_boss(conn, uid, t, "Work", D)
+    conn.execute("DELETE FROM tasks WHERE id = ?", (t["id"],))
+    conn.commit()
+    game.settle(conn, uid, D)
+    row = conn.execute("SELECT * FROM bosses").fetchone()
+    assert row["status"] == "retired" and row["task_id"] is None and row["ended_at"]
+    assert game.boss_view(conn, row)["status"] == "retired"
+    assert _xp_sum(conn, uid) == 0
+
+
+def test_a_daily_tracker_met_five_days_pays_the_week_once(conn, uid):
+    area = game.set_area(conn, uid, "Mind")["id"]
+    tid = game.set_tracker(conn, uid, "Pages", unit="pages", direction="at_least", target=5, period="day",
+                           week_days=5, area="Mind")["id"]
+    paid = [game.log_tracker(conn, uid, tid, 5, f"2026-12-{d:02d}")["xp"] for d in (7, 8, 9, 10, 11)]
+    assert paid == [0, 0, 0, 0, 15]
+    assert game.log_tracker(conn, uid, tid, 1, "2026-12-12")["xp"] == 0
+    assert _ledger(conn) == {f"{tid}:2026-W50": (area, 15)}
+    assert game.log_tracker(conn, uid, tid, 5, "2026-12-14")["xp"] == 0  # next week starts over
+
+
+def test_an_at_most_tracker_is_judged_only_on_closed_days(conn, uid):
+    tid = game.set_tracker(conn, uid, "Reels", unit="minutes", direction="at_most", target=60, period="day",
+                           week_days=1)["id"]
+    assert game.log_tracker(conn, uid, tid, 20, D)["xp"] == 0
+    assert _xp_sum(conn, uid) == 0  # not closed yet
+    with pytest.raises(game.NotFound):
+        game.close_day(conn, uid, D, [], None, tracker_amounts=[{"tracker_id": "nope", "amount": 1}])
+    with pytest.raises(game.GameError):
+        game.close_day(conn, uid, D, [], None, tracker_amounts=[{"tracker_id": tid, "amount": 0}])
+    game.close_day(conn, uid, D, [], None, tracker_amounts=[{"tracker_id": tid, "amount": 25}])
+    assert {k: v[1] for k, v in _ledger(conn).items()} == {f"{tid}:2026-W50": 15}
+    over = game.set_tracker(conn, uid, "Snacks", unit="count", direction="at_most", target=2, period="day", week_days=1)["id"]
+    game.log_tracker(conn, uid, over, 5, "2026-12-02")
+    game.close_day(conn, uid, "2026-12-02", [], None)
+    assert f"{over}:2026-W49" not in _ledger(conn)  # over its limit
+
+
+def test_encounters_are_capped_and_need_a_web_link(conn, uid):
+    game.set_area(conn, uid, "Mind")
+    item = {"title": "Read", "url": "https://example.com/a", "kind": "advance", "area_id": "Mind", "minutes": 10, "why": "fits"}
+    for bad in ({**item, "url": "javascript:alert(1)"}, {**item, "url": "ftp://x"}, {**item, "minutes": 45},
+                {**item, "kind": "other"}, {**item, "title": ""}):
+        with pytest.raises(game.GameError):
+            game.offer_encounters(conn, uid, D, [bad])
+    out = game.offer_encounters(conn, uid, D, [item, {**item, "kind": "explore", "area_id": None}])
+    assert [e["state"] for e in out] == ["offered", "offered"] and out[0]["area_id"] and out[1]["area_id"] is None
+    with pytest.raises(game.GameError, match="At most 2"):
+        game.offer_encounters(conn, uid, D, [item])
+    game.update_profile(conn, uid, settings={"encounters_per_day": 1})
+    with pytest.raises(game.GameError):
+        game.offer_encounters(conn, uid, "2026-12-11", [item, item])
+    assert len(game.offer_encounters(conn, uid, "2026-12-11", [item])) == 1
+    assert conn.execute("SELECT COUNT(*) FROM encounters").fetchone()[0] == 3
+
+
+def test_yesterdays_offered_encounter_expires_but_doing_it_still_pays(conn, uid):
+    area = game.set_area(conn, uid, "Mind")["id"]
+    item = {"title": "Read", "url": "http://example.com", "kind": "advance", "area_id": "Mind", "minutes": 10}
+    e1, e2 = game.offer_encounters(conn, uid, "2026-12-09", [item, {**item, "title": "Other"}])
+    game.update_encounter(conn, uid, e2["id"], "taken")
+    game.settle(conn, uid, D)
+    assert {r["id"]: r["state"] for r in conn.execute("SELECT * FROM encounters")} == {e1["id"]: "expired", e2["id"]: "expired"}
+    done = game.update_encounter(conn, uid, e1["id"], "done")
+    assert done["state"] == "done" and done["xp"] == 5
+    assert game.update_encounter(conn, uid, e1["id"], "done")["xp"] == 0
+    assert {k: v for k, v in _ledger(conn).items()} == {e1["id"]: (area, 5)}
+    with pytest.raises(game.GameError):
+        game.update_encounter(conn, uid, e1["id"], "skipped")
+    with pytest.raises(game.GameError):
+        game.update_encounter(conn, uid, e2["id"], "taken")
+    with pytest.raises(game.NotFound):
+        game.update_encounter(conn, uid, "nope", "done")
+
+
+def test_encounter_feedback_is_kept_in_any_state(conn, uid):
+    item = {"title": "Read", "url": "https://example.com", "kind": "explore"}
+    e = game.offer_encounters(conn, uid, D, [item])[0]
+    assert e["minutes"] == 20
+    assert game.update_encounter(conn, uid, e["id"], "taken", 1)["feedback"] == 1
+    assert game.update_encounter(conn, uid, e["id"], "done")["feedback"] == 1  # keep
+    assert game.update_encounter(conn, uid, e["id"], None, -1)["feedback"] == -1  # even when done
+    assert game.update_encounter(conn, uid, e["id"], None, None)["feedback"] is None
+    with pytest.raises(game.GameError):
+        game.update_encounter(conn, uid, e["id"], None, 2)
+    with pytest.raises(game.GameError):
+        game.update_encounter(conn, uid, e["id"], "bogus")

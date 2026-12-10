@@ -13,6 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from taskly import game_rules
 
 
+KEEP = object()  # "leave as it is" for an argument where None means "clear"
+
+
 class GameError(ValueError):
     """A request the rules refuse; the message is for humans."""
 
@@ -95,6 +98,19 @@ def today_for(conn: sqlite3.Connection, user_id: int, given: str | None) -> str:
     try:
         tz = zoneinfo.ZoneInfo(zone) if zone else timezone.utc
     except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+        tz = timezone.utc
+    return datetime.now(tz).date().isoformat()
+
+
+def _today_readonly(conn: sqlite3.Connection, user_id: int) -> str:
+    """Today in the user's zone without writing or committing anything, and never raising: for the
+    finish hook, which runs inside another transaction."""
+    tz = timezone.utc
+    try:
+        row = conn.execute("SELECT time_zone FROM game_profiles WHERE user_id = ?", (user_id,)).fetchone()
+        if row is not None and row["time_zone"]:
+            tz = zoneinfo.ZoneInfo(row["time_zone"])
+    except (sqlite3.Error, zoneinfo.ZoneInfoNotFoundError, ValueError, OSError, TypeError):
         tz = timezone.utc
     return datetime.now(tz).date().isoformat()
 
@@ -277,30 +293,58 @@ def _totals(conn: sqlite3.Connection, tracker_id: str, day: str) -> tuple[int, i
     return max(day_total, 0), max(week_total, 0)
 
 
-def _settle_tracker_week(conn: sqlite3.Connection, user_id: int, tracker_id: str, day: str) -> int:
-    """Pays the tracker's week when it is met. Filled in by the settlement task; pays nothing yet."""
-    return 0
+def _settle_tracker_week(conn: sqlite3.Connection, user_id: int, tracker, week: str, *, day: str | None = None,
+                         today: str | None = None) -> int:
+    """Pays the tracker's ISO week (2026-W50) once when it is met; returns the XP paid now. Runs in the caller's
+    transaction. A 'week' at-most tracker is judged only once its week is over. day dates the XP."""
+    row = conn.execute("SELECT * FROM trackers WHERE id = ? AND user_id = ?", (tracker["id"], user_id)).fetchone()
+    if row is None:
+        return 0
+    try:
+        monday = date.fromisocalendar(int(week[:4]), int(week[6:]), 1)
+        if game_rules.iso_week(monday.isoformat()) != week:
+            raise ValueError
+    except (ValueError, TypeError):
+        raise GameError("week must be like 2026-W50") from None
+    sunday = monday + timedelta(days=6)
+    if row["direction"] == "at_most" and row["period"] == "week" and sunday.isoformat() >= (today or _today_readonly(conn, user_id)):
+        return 0
+    totals = {r["day"]: r["t"] for r in conn.execute(
+        "SELECT day, SUM(amount) AS t FROM tracker_logs WHERE tracker_id = ? AND day BETWEEN ? AND ? GROUP BY day",
+        (row["id"], monday.isoformat(), sunday.isoformat()))}
+    closed = {r["day"] for r in conn.execute(
+        "SELECT day FROM days WHERE user_id = ? AND closed_at IS NOT NULL AND day BETWEEN ? AND ?",
+        (user_id, monday.isoformat(), sunday.isoformat()))}
+    days = [{"total": totals.get(d.isoformat(), 0), "closed": d.isoformat() in closed}
+            for d in (monday + timedelta(days=i) for i in range(7))]
+    spec = {k: row[k] for k in ("target", "period", "week_days", "direction")}
+    if not game_rules.tracker_week_met(spec, days):
+        return 0
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO xp_ledger (user_id, area_id, source, source_key, xp, day) VALUES (?, ?, 'tracker_week', ?, ?, ?)",
+        (user_id, row["area_id"], f"{row['id']}:{week}", game_rules.TRACKER_WEEK_XP, day or sunday.isoformat()))
+    return game_rules.TRACKER_WEEK_XP if cur.rowcount else 0
 
 
 def log_tracker(conn: sqlite3.Connection, user_id: int, tracker_id: str, amount: int, day: str,
                 log_id: str | None = None) -> dict:
-    row = conn.execute("SELECT id FROM trackers WHERE id = ? AND user_id = ?", (tracker_id, user_id)).fetchone()
+    row = conn.execute("SELECT id, direction FROM trackers WHERE id = ? AND user_id = ?", (tracker_id, user_id)).fetchone()
     if row is None:
         raise NotFound(f"No tracker {tracker_id!r}")
     if amount == 0 or not -100000 <= amount <= 100000:
         raise GameError("amount must be a non-zero number between -100000 and 100000")
     _check_day(day)
     log_id = log_id or _new_id()
-    existing = conn.execute("SELECT tracker_id FROM tracker_logs WHERE id = ?", (log_id,)).fetchone()
-    if existing is not None and existing["tracker_id"] != tracker_id:
-        raise Conflict(f"Log id {log_id!r} belongs to another tracker")
-    created = existing is None
-    if created:
-        with conn:
-            conn.execute("INSERT INTO tracker_logs (id, tracker_id, day, amount) VALUES (?, ?, ?, ?)",
-                         (log_id, tracker_id, day, amount))
+    xp = 0
+    with conn:
+        created = conn.execute("INSERT OR IGNORE INTO tracker_logs (id, tracker_id, day, amount) VALUES (?, ?, ?, ?)",
+                               (log_id, tracker_id, day, amount)).rowcount == 1
+        if created:
+            if row["direction"] == "at_least":  # an at-most week is judged when its days close
+                xp = _settle_tracker_week(conn, user_id, row, game_rules.iso_week(day), day=day)
+        elif conn.execute("SELECT tracker_id FROM tracker_logs WHERE id = ?", (log_id,)).fetchone()["tracker_id"] != tracker_id:
+            raise Conflict(f"Log id {log_id!r} belongs to another tracker")
     day_total, week_total = _totals(conn, tracker_id, day)
-    xp = _settle_tracker_week(conn, user_id, tracker_id, day) if created else 0
     return {"created": created, "day_total": day_total, "week_total": week_total, "xp": xp}
 
 
@@ -349,11 +393,29 @@ def _settle_day(conn: sqlite3.Connection, day_id: int) -> None:
                      (row["user_id"], area_id, key, xp, row["day"]))
 
 
+def _defeat_boss(conn: sqlite3.Connection, task: dict) -> None:
+    """Plain SQL in the finish transaction; never raises, never commits."""
+    try:
+        boss = conn.execute("SELECT * FROM bosses WHERE task_id = ? AND status = 'active'", (task["id"],)).fetchone()
+        if boss is None:
+            return
+        checklist = task.get("checklist")
+        steps = len(checklist) if isinstance(checklist, list) else 0
+        conn.execute("UPDATE bosses SET status = 'defeated', steps = ?, ended_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+                     "WHERE id = ? AND status = 'active'", (steps, boss["id"]))
+        conn.execute("INSERT OR IGNORE INTO xp_ledger (user_id, area_id, source, source_key, xp, day) VALUES (?, ?, 'boss', ?, ?, ?)",
+                     (boss["user_id"], boss["area_id"], boss["id"], game_rules.boss_xp(steps), _today_readonly(conn, boss["user_id"])))
+    except (sqlite3.Error, KeyError, TypeError, ValueError):
+        pass
+
+
 def task_finished(conn: sqlite3.Connection, task: dict, user_id: int) -> None:
     """A task was just finished: its open quests on open days are done, and those days may clear.
     Called inside tasks.update_task's transaction, on every finish, so it is plain SQL that can't
     raise, never commits, and writes nothing when the task is no one's quest. The XP goes to the
-    quest's owner (the day's user); user_id, the finisher, is only recorded as done_by."""
+    quest's owner (the day's user); user_id, the finisher, is only recorded as done_by.
+    It also defeats the task's active boss and pays its owner."""
+    _defeat_boss(conn, task)
     days = [r[0] for r in conn.execute(
         """SELECT DISTINCT q.day_id FROM day_quests q JOIN days d ON d.id = q.day_id
            WHERE q.task_id = ? AND q.outcome IS NULL AND d.closed_at IS NULL""", (task["id"],))]
@@ -419,7 +481,7 @@ def _xp_today(conn: sqlite3.Connection, user_id: int, day: str) -> int:
 
 
 def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: list[dict], summary: str | None,
-              closed_by: str = "user") -> dict:
+              closed_by: str = "user", tracker_amounts: list[dict] | None = None) -> dict:
     drow = _day_row(conn, user_id, day)
     summary = (summary or "").strip() or None
     if closed_by not in ("user", "auto"):
@@ -429,6 +491,16 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
             with conn:
                 conn.execute("UPDATE days SET summary = ? WHERE id = ?", (summary, drow["id"]))
         return {**day_of(conn, user_id, day), "xp_today": _xp_today(conn, user_id, day)}
+    amounts = []
+    for item in tracker_amounts or []:
+        if not isinstance(item, dict) or not isinstance(item.get("tracker_id"), str):
+            raise GameError("each tracker amount needs a tracker_id and an amount")
+        amount = item.get("amount")
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount == 0 or not -100000 <= amount <= 100000:
+            raise GameError("amount must be a non-zero number between -100000 and 100000")
+        if conn.execute("SELECT 1 FROM trackers WHERE id = ? AND user_id = ?", (item["tracker_id"], user_id)).fetchone() is None:
+            raise NotFound(f"No tracker {item['tracker_id']!r}")
+        amounts.append((item["tracker_id"], amount))
     open_quests = [q for q in _quest_rows(conn, drow["id"]) if q["outcome"] is None]
     by_task: dict[str, dict] = {}
     resolutions = resolutions or []
@@ -448,7 +520,11 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
     stray = [t for t in by_task if t not in open_tasks]
     if stray:
         raise GameError(f"Not an open quest on {day}: {', '.join(map(str, stray))}")
+    today = _today_readonly(conn, user_id)
     with conn:
+        for tracker_id, amount in amounts:
+            conn.execute("INSERT INTO tracker_logs (id, tracker_id, day, amount) VALUES (?, ?, ?, ?)",
+                         (_new_id(), tracker_id, day, amount))
         for q in open_quests:
             r = by_task.get(q["task_id"]) if q["task_id"] is not None else None
             outcome = _RESOLUTIONS[r["outcome"]] if r else "dropped"
@@ -468,7 +544,15 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
         _settle_day(conn, drow["id"])
         conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = ?, summary = ? WHERE id = ?",
                      (closed_by, summary, drow["id"]))
+        _settle_trackers(conn, user_id, day, today)
     return {**day_of(conn, user_id, day), "xp_today": _xp_today(conn, user_id, day)}
+
+
+def _settle_trackers(conn: sqlite3.Connection, user_id: int, day: str, today: str) -> None:
+    """Judges every live tracker's week containing the just-closed day. In the caller's transaction."""
+    week = game_rules.iso_week(day)
+    for tracker in conn.execute("SELECT id FROM trackers WHERE user_id = ? AND archived_at IS NULL", (user_id,)).fetchall():
+        _settle_tracker_week(conn, user_id, tracker, week, day=day, today=today)
 
 
 def _day_row_in(conn: sqlite3.Connection, user_id: int, day: str):
@@ -478,9 +562,11 @@ def _day_row_in(conn: sqlite3.Connection, user_id: int, day: str):
 
 
 def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
-    """Closes every day before yesterday that is still open; what it left undecided lapses."""
+    """Closes every day before yesterday that is still open (what it left undecided lapses), judges the weeks
+    of days closed in the last 4 weeks, expires earlier days' encounters and retires bosses whose task is gone."""
     _check_day(today)
     cutoff = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    since = (date.fromisoformat(today) - timedelta(days=28)).isoformat()
     stale = conn.execute("SELECT id FROM days WHERE user_id = ? AND closed_at IS NULL AND day < ?", (user_id, cutoff)).fetchall()
     with conn:
         for row in stale:
@@ -489,6 +575,20 @@ def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
             _settle_day(conn, row["id"])
             conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = 'auto' WHERE id = ?",
                          (row["id"],))
+        closed = [r["day"] for r in conn.execute(
+            "SELECT day FROM days WHERE user_id = ? AND closed_at IS NOT NULL AND day >= ? AND day < ? ORDER BY day",
+            (user_id, since, today))]
+        trackers = conn.execute("SELECT id FROM trackers WHERE user_id = ? AND archived_at IS NULL", (user_id,)).fetchall()
+        weeks = {}
+        for d in closed:
+            weeks.setdefault(game_rules.iso_week(d), d)
+        for week, d in weeks.items():
+            for tracker in trackers:
+                _settle_tracker_week(conn, user_id, tracker, week, day=d, today=today)
+        conn.execute("UPDATE encounters SET state = 'expired', updated_at = ? WHERE user_id = ? AND day < ? AND state IN ('offered', 'taken')",
+                     (_stamp(), user_id, today))
+        conn.execute("UPDATE bosses SET status = 'retired', ended_at = ? WHERE user_id = ? AND status = 'active' AND task_id IS NULL",
+                     (_stamp(), user_id))
 
 
 def waiting(conn: sqlite3.Connection, user_id: int, today: str) -> list[dict]:
@@ -501,3 +601,143 @@ def waiting(conn: sqlite3.Connection, user_id: int, today: str) -> list[dict]:
            WHERE d.user_id = ? AND q.outcome = 'lapsed' AND d.day >= ? AND d.day <= ? AND t.status <> 'done'
            ORDER BY d.day DESC, q.position, q.id""", (user_id, since, today)).fetchall()
     return [dict(r) for r in rows]
+
+
+# ---- bosses ----
+
+def _unticked(raw) -> tuple[int, int]:
+    """(unticked steps, steps) of a task's stored checklist."""
+    try:
+        items = json.loads(raw) if raw else []
+    except (TypeError, ValueError):
+        items = []
+    items = [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+    return sum(1 for i in items if not i.get("done")), len(items)
+
+
+def boss_view(conn: sqlite3.Connection, boss) -> dict:
+    hp = max_hp = 0
+    if boss["status"] == "defeated":
+        max_hp = boss["steps"] or 0
+    else:
+        task = conn.execute("SELECT checklist FROM tasks WHERE id = ?", (boss["task_id"],)).fetchone() if boss["task_id"] else None
+        if task is not None:
+            hp, max_hp = _unticked(task["checklist"])
+        else:
+            max_hp = hp = boss["steps"] or 0
+    return {"id": boss["id"], "title": boss["title"], "area_id": boss["area_id"], "status": boss["status"],
+            "hp": hp, "max_hp": max_hp, "started_on": boss["started_on"], "ended_at": boss["ended_at"]}
+
+
+def start_boss(conn: sqlite3.Connection, user_id: int, task: dict, area_id: str, today: str) -> dict:
+    """task is the task dict, found and authorised by the caller."""
+    _check_day(today)
+    if task.get("repeat"):
+        raise GameError("A boss needs an end; a repeating task has none")
+    if task.get("status") == "done":
+        raise GameError("That task is already done")
+    if not task.get("checklist"):
+        raise GameError("A boss needs a checklist: its steps are its health")
+    area = find_area(conn, user_id, area_id)
+    if conn.execute("SELECT 1 FROM bosses WHERE task_id = ? AND status = 'active'", (task["id"],)).fetchone():
+        raise GameError(f"{task['title']!r} is already a boss")
+    other = conn.execute("SELECT title FROM bosses WHERE user_id = ? AND area_id = ? AND status = 'active'",
+                         (user_id, area["id"])).fetchone()
+    if other is not None:
+        raise GameError(f"{area['name']} already has an active boss: {other['title']!r}")
+    boss_id = _new_id()
+    try:
+        with conn:
+            conn.execute("INSERT INTO bosses (id, user_id, area_id, task_id, title, started_on) VALUES (?, ?, ?, ?, ?, ?)",
+                         (boss_id, user_id, area["id"], task["id"], task["title"], today))
+    except sqlite3.IntegrityError:
+        raise GameError(f"{area['name']} already has an active boss") from None
+    return boss_view(conn, conn.execute("SELECT * FROM bosses WHERE id = ?", (boss_id,)).fetchone())
+
+
+def retire_boss(conn: sqlite3.Connection, user_id: int, task_id: str) -> dict:
+    boss = conn.execute("SELECT * FROM bosses WHERE user_id = ? AND task_id = ? AND status = 'active'", (user_id, task_id)).fetchone()
+    if boss is None:
+        raise NotFound(f"No active boss for task {task_id!r}")
+    task = conn.execute("SELECT checklist FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    steps = _unticked(task["checklist"])[1] if task is not None else 0
+    with conn:
+        conn.execute("UPDATE bosses SET status = 'retired', steps = ?, ended_at = ? WHERE id = ? AND status = 'active'",
+                     (steps, _stamp(), boss["id"]))
+    return boss_view(conn, conn.execute("SELECT * FROM bosses WHERE id = ?", (boss["id"],)).fetchone())
+
+
+# ---- encounters ----
+
+_ENCOUNTER_KINDS = ("advance", "explore")
+_ENCOUNTER_MOVES = {"offered": ("taken", "done", "skipped"), "taken": ("done", "skipped"), "expired": ("done",)}
+
+
+def _encounter_dict(row) -> dict:
+    return {"id": row["id"], "day": row["day"], "area_id": row["area_id"], "title": row["title"], "url": row["url"],
+            "kind": row["kind"], "minutes": row["minutes"], "why": row["why"], "state": row["state"],
+            "feedback": row["feedback"]}
+
+
+def offer_encounters(conn: sqlite3.Connection, user_id: int, day: str, items: list[dict]) -> list[dict]:
+    _check_day(day)
+    limit = min(profile(conn, user_id)["settings"].get("encounters_per_day", 2), game_rules.ENCOUNTERS_PER_DAY_MAX)
+    rows = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            raise GameError("each encounter needs a title, url, kind and minutes")
+        title, url, kind = item.get("title"), item.get("url"), item.get("kind")
+        why, minutes, area_ref = item.get("why"), item.get("minutes", 20), item.get("area_id")
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200:
+            raise GameError("an encounter title must be 1 to 200 characters")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")) or url != url.strip() or len(url) > 2000:
+            raise GameError("an encounter url must be a web link (http or https)")
+        if kind not in _ENCOUNTER_KINDS:
+            raise GameError("an encounter kind must be advance or explore")
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 30:
+            raise GameError("an encounter takes 1 to 30 minutes")
+        if why is not None and not isinstance(why, str):
+            raise GameError("why must be text")
+        if area_ref is not None and not isinstance(area_ref, str):
+            raise GameError("area_id must be text")
+        area_id = find_area(conn, user_id, area_ref)["id"] if area_ref else None
+        rows.append((title.strip(), url, kind, area_id, minutes, (why or "").strip() or None))
+    out = []
+    with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        have = conn.execute("SELECT COUNT(*) FROM encounters WHERE user_id = ? AND day = ?", (user_id, day)).fetchone()[0]
+        if have + len(rows) > limit:
+            raise GameError(f"At most {limit} encounters a day; {day} has {have}")
+        for title, url, kind, area_id, minutes, why in rows:
+            enc_id = _new_id()
+            conn.execute("INSERT INTO encounters (id, user_id, day, area_id, title, url, kind, minutes, why) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (enc_id, user_id, day, area_id, title, url, kind, minutes, why))
+            out.append(enc_id)
+    return [_encounter_dict(conn.execute("SELECT * FROM encounters WHERE id = ?", (i,)).fetchone()) for i in out]
+
+
+def update_encounter(conn: sqlite3.Connection, user_id: int, encounter_id: str, state: str | None = None,
+                     feedback=KEEP) -> dict:
+    row = conn.execute("SELECT * FROM encounters WHERE id = ? AND user_id = ?", (encounter_id, user_id)).fetchone()
+    if row is None:
+        raise NotFound(f"No encounter {encounter_id!r}")
+    if feedback is not KEEP and feedback is not None and (isinstance(feedback, bool) or feedback not in (-1, 1)):
+        raise GameError("feedback must be -1, 1 or null")
+    if state is not None and state not in ("offered", "taken", "done", "skipped", "expired"):
+        raise GameError("state must be taken, done or skipped")
+    new_state = row["state"]
+    if state is not None and state != row["state"]:
+        if state not in _ENCOUNTER_MOVES.get(row["state"], ()):
+            raise GameError(f"An encounter that is {row['state']} can't become {state}")
+        new_state = state
+    today = _today_readonly(conn, user_id)
+    xp = 0
+    with conn:
+        conn.execute("UPDATE encounters SET state = ?, feedback = ?, updated_at = ? WHERE id = ?",
+                     (new_state, row["feedback"] if feedback is KEEP else feedback, _stamp(), encounter_id))
+        if new_state == "done":
+            xp = game_rules.ENCOUNTER_XP * conn.execute(
+                "INSERT OR IGNORE INTO xp_ledger (user_id, area_id, source, source_key, xp, day) VALUES (?, ?, 'encounter', ?, ?, ?)",
+                (user_id, row["area_id"], encounter_id, game_rules.ENCOUNTER_XP, today)).rowcount
+    return {**_encounter_dict(conn.execute("SELECT * FROM encounters WHERE id = ?", (encounter_id,)).fetchone()), "xp": xp}
