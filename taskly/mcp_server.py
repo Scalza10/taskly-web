@@ -147,6 +147,30 @@ ResolutionSchema = Annotated[Resolution, WithJsonSchema(Resolution.model_json_sc
 TrackerAmountSchema = Annotated[TrackerAmount, WithJsonSchema(TrackerAmount.model_json_schema())]
 
 
+class QuietHours(BaseModel):
+    """The hours the game stays quiet."""
+    start: Annotated[DueTime, Field(description="HH:MM, 24-hour, when quiet starts.")]
+    end: Annotated[DueTime, Field(description="HH:MM, 24-hour, when quiet ends.")]
+
+
+class Season(BaseModel):
+    """A named stretch with a theme."""
+    name: Annotated[str, Field(max_length=60, description="The season's name.")]
+    theme: Annotated[str, Field(max_length=200, description="Its theme, in a line.")]
+
+
+class RewardItem(BaseModel):
+    """A real-life treat the user set for reaching a level."""
+    level: Annotated[int, Field(ge=2, description="The level (the hero's, or the area's) that unlocks it.")]
+    area: Annotated[str | None, Field(description="The area's name; leave out for the hero's level.")] = None
+    text: Annotated[str, Field(min_length=1, max_length=200, description="The treat, in a few words.")]
+
+
+QuietHoursSchema = Annotated[QuietHours, WithJsonSchema(QuietHours.model_json_schema())]
+SeasonSchema = Annotated[Season, WithJsonSchema(Season.model_json_schema())]
+RewardItemSchema = Annotated[RewardItem, WithJsonSchema(RewardItem.model_json_schema())]
+
+
 def _game_call(fn, *args, **kwargs):
     """fn's answer; the game's refusals become ToolErrors."""
     try:
@@ -644,6 +668,103 @@ def build(settings: Settings) -> MCPServer:
                         raise ToolError("No such task. Task ids come from list_tasks.")
                     boss = game.boss_view(conn, conn.execute("SELECT * FROM bosses WHERE id = ?", (boss["id"],)).fetchone())
                 return boss
+            return _game_call(run)
+
+    @server.tool(annotations=WRITE)
+    def set_area(
+        name: Annotated[str, Field(description="The area's name or id. A new name makes a new area.")],
+        emoji: Annotated[str | None, Field(max_length=16, description="Its emoji. Leave out to keep.")] = None,
+        tone: Annotated[str | None, Field(description=(
+            "How the user wants it spoken about, in a line. \"\" clears it. Leave out to keep."))] = None,
+        new_name: Annotated[str | None, Field(description="Renames the area. Leave out to keep.")] = None,
+        archived: Annotated[bool | None, Field(description="true archives it, false restores it.")] = None,
+    ) -> dict:
+        """Make an area of the user's life (like Health or Work), or change one. Returns the area."""
+        user = _user.get()
+        with connection() as conn:
+            return _game_call(game.set_area, conn, user["id"], name, emoji=emoji, tone=tone, new_name=new_name,
+                              archived=archived)
+
+    @server.tool(annotations=WRITE)
+    def set_tracker(
+        name: Annotated[str, Field(description="The tracker's name or id. A new name makes a new tracker.")],
+        area: Annotated[str | None, Field(description="The area's name or id it counts for. Leave out to keep.")] = None,
+        unit: Annotated[Literal["count", "minutes", "reps", "pages", "yesno"] | None, Field(
+            description="What it counts. A new tracker needs it.")] = None,
+        direction: Annotated[Literal["at_least", "at_most"] | None, Field(
+            description="at_least (reach the target) or at_most (stay under it). A new tracker needs it.")] = None,
+        target: Annotated[int | None, Field(ge=1, le=100000, description=(
+            "The amount to meet each period. A new tracker needs it."))] = None,
+        period: Annotated[Literal["day", "week"] | None, Field(
+            description="The period the target is for. A new tracker needs it.")] = None,
+        week_days: Annotated[int | None, Field(ge=1, le=7, description=(
+            "With a weekly period: on how many days of the week the target is met. Leave out to keep."))] = None,
+        new_name: Annotated[str | None, Field(description="Renames the tracker. Leave out to keep.")] = None,
+        archived: Annotated[bool | None, Field(description="true archives it, false restores it.")] = None,
+    ) -> dict:
+        """Make a habit tracker, or change one. Leave out what stays. Returns the tracker."""
+        user = _user.get()
+        with connection() as conn:
+            return _game_call(game.set_tracker, conn, user["id"], name, area=area, unit=unit, direction=direction,
+                              target=target, period=period, week_days=week_days, new_name=new_name,
+                              archived=archived)
+
+    @server.tool(annotations=WRITE)
+    def update_game_settings(
+        time_zone: Annotated[DueZone | None, Field(description=(
+            'The user\'s IANA time zone, like "America/New_York". Leave out to keep.'))] = None,
+        daily_quest_count: Annotated[int | None, Field(ge=1, le=10, description=(
+            "How many quests a day to plan, 1 to 10. Leave out to keep."))] = None,
+        nudges: Annotated[Literal["off", "light", "normal", "eager"] | None, Field(
+            description="How often to nudge. Leave out to keep.")] = None,
+        quiet_hours: Annotated[QuietHoursSchema | Literal[""] | None, Field(description=(
+            "{start, end} as HH:MM. \"\" clears it. Leave out to keep."))] = None,
+        season: Annotated[SeasonSchema | Literal[""] | None, Field(description=(
+            "{name, theme}. \"\" clears it. Leave out to keep."))] = None,
+        rest_days: Annotated[list[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]] | None, Field(
+            description="Weekdays the streak rests. [] for none. Leave out to keep.")] = None,
+        encounters_per_day: Annotated[int | None, Field(ge=0, le=2, description=(
+            "How many encounters a day, 0 to 2. Leave out to keep."))] = None,
+        debrief_at: Annotated[DueTime | None, Field(description=(
+            "HH:MM, 24-hour, when the day's debrief is due. Leave out to keep."))] = None,
+        rewards: Annotated[list[RewardItemSchema] | None, Field(max_length=50, description=(
+            "Replaces ALL the rewards, each {level (2 or more), area?, text}. A reward with the same text and "
+            "level as an old one keeps its claim. [] removes them all. Leave out to keep."))] = None,
+        claim_reward: Annotated[str | None, Field(description=(
+            "A reward's id or text: marks it claimed today. It must be unlocked."))] = None,
+    ) -> dict:
+        """Call only after the user approved the change. Changes the game's settings; leave out what stays.
+        Returns {time_zone, daily_quest_count, settings}."""
+        user = _user.get()
+        with connection() as conn:
+            def run():
+                patch = {key: value for key, value in (
+                    ("nudges", nudges), ("rest_days", rest_days), ("encounters_per_day", encounters_per_day),
+                    ("debrief_at", debrief_at)) if value is not None}
+                for key, value in (("quiet_hours", quiet_hours), ("season", season)):
+                    if value is not None:
+                        patch[key] = value.model_dump() if value != "" else None
+                if rewards is not None:
+                    old = game.profile(conn, user["id"])["settings"].get("rewards", [])
+                    claimed = {(r["text"].casefold(), r["level"]): r.get("claimed_on") for r in old}
+                    patch["rewards"] = [{"id": str(uuid4()), "level": r.level, "area": r.area, "text": r.text,
+                                         "claimed_on": claimed.get((r.text.casefold(), r.level))} for r in rewards]
+                result = game.update_profile(conn, user["id"], time_zone=time_zone,
+                                             daily_quest_count=daily_quest_count, settings=patch or None)
+                if claim_reward is not None:
+                    today = game.today_for(conn, user["id"], None)
+                    ref = claim_reward.strip().casefold()
+                    shown = game.state(conn, user["id"], today)["rewards"]
+                    found = next((r for r in shown if r["id"] == claim_reward.strip()), None) or next(
+                        (r for r in shown if r["text"].casefold() == ref), None)
+                    if found is None:
+                        raise ToolError(f"No reward {claim_reward!r}. Rewards come from get_game.")
+                    if not found["unlocked"]:
+                        raise ToolError(f"{found['text']!r} is not unlocked yet (level {found['level']} needed)")
+                    stored = [{**r, "claimed_on": today} if r["id"] == found["id"] else r
+                              for r in result["settings"].get("rewards", [])]
+                    result = game.update_profile(conn, user["id"], settings={"rewards": stored})
+                return result
             return _game_call(run)
 
     return server

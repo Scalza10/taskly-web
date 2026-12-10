@@ -39,7 +39,7 @@ def test_initialize_and_the_tools(client, token):
     assert set(tools) == {"list_lists", "list_tasks", "create_list", "add_tasks", "complete_task", "set_task_status",
                           "update_task", "delete_task", "rename_list", "clear_done", "delete_list", "check_item",
                           "get_game", "plan_day", "close_day", "log_tracker", "offer_encounters",
-                          "update_encounter", "start_boss"}
+                          "update_encounter", "start_boss", "set_area", "set_tracker", "update_game_settings"}
     assert tools["check_item"]["annotations"]["destructiveHint"] is False
     assert tools["check_item"]["inputSchema"]["required"] == ["task_id", "item"]
     assert tools["rename_list"]["annotations"]["destructiveHint"] is False
@@ -67,6 +67,9 @@ def test_initialize_and_the_tools(client, token):
     assert tools["close_day"]["annotations"]["idempotentHint"] is True
     assert "$ref" not in json.dumps(tools["plan_day"]["inputSchema"])
     assert "$ref" not in json.dumps(tools["close_day"]["inputSchema"])
+    assert tools["update_game_settings"]["description"].startswith("Call only after the user approved the change.")
+    assert "$ref" not in json.dumps(tools["update_game_settings"]["inputSchema"])
+    assert tools["set_tracker"]["inputSchema"]["required"] == ["name"]
 
 
 def test_no_token_points_at_the_sign_in(anon):
@@ -647,3 +650,56 @@ def test_start_boss_retire(client, token, conn):
     call(client, token, "start_boss", task_id=task["id"], area="Health", today=DAY, steps=["a", "b"])
     retired = call(client, token, "start_boss", task_id=task["id"], area="Health", retire=True)
     assert retired["status"] == "retired"
+
+
+def test_set_area_creates_then_updates(client, token):
+    made = call(client, token, "set_area", name="Health", emoji="H", tone="calm")
+    assert made["name"] == "Health" and made["emoji"] == "H" and made["tone"] == "calm" and made["archived"] is False
+    renamed = call(client, token, "set_area", name="health", new_name="Body", tone="")
+    assert renamed["id"] == made["id"] and renamed["name"] == "Body" and renamed["tone"] is None
+    assert renamed["emoji"] == "H"
+    assert call(client, token, "set_area", name="Body", archived=True)["archived"] is True
+
+
+def test_set_tracker_reports_missing_fields(client, token):
+    error = call(client, token, "set_tracker", name="Water")
+    assert "unit" in error and "target" in error
+    made = call(client, token, "set_tracker", name="Water", unit="count", direction="at_least", target=8, period="week")
+    assert made["name"] == "Water" and made["target"] == 8
+    again = call(client, token, "set_tracker", name="water", target=10)
+    assert again["id"] == made["id"] and again["target"] == 10 and again["unit"] == "count"
+
+
+def test_update_game_settings_refuses_a_bad_zone(client, token):
+    assert "time zone" in call(client, token, "update_game_settings", time_zone="Mars/Base")
+    assert "daily_quest_count" in call(client, token, "update_game_settings", daily_quest_count=11)
+    ok = call(client, token, "update_game_settings", time_zone="America/New_York", daily_quest_count=4,
+              nudges="light", quiet_hours={"start": "22:00", "end": "07:00"}, rest_days=["sun"])
+    assert ok["time_zone"] == "America/New_York" and ok["daily_quest_count"] == 4
+    assert ok["settings"]["nudges"] == "light" and ok["settings"]["quiet_hours"]["end"] == "07:00"
+    kept = call(client, token, "update_game_settings", encounters_per_day=1)
+    assert kept["settings"]["nudges"] == "light" and kept["settings"]["encounters_per_day"] == 1
+    cleared = call(client, token, "update_game_settings", quiet_hours="", season="")
+    assert cleared["settings"]["quiet_hours"] is None and cleared["settings"]["season"] is None
+    assert "debrief_at" in call(client, token, "update_game_settings", debrief_at="25:00")
+
+
+def test_claiming_a_reward_dates_it(client, token, conn):
+    conn.execute("INSERT INTO xp_ledger (user_id, source, source_key, xp, day) VALUES (?, 'day', 'k', 40, ?)",
+                 (_maria(conn), DAY))
+    conn.commit()
+    done = call(client, token, "update_game_settings", rewards=[
+        {"level": 2, "text": "A movie night"}, {"level": 30, "text": "A trip", "area": None}])
+    first, second = done["settings"]["rewards"]
+    assert first["id"] and first["claimed_on"] is None and first["id"] != second["id"]
+    assert "not unlocked yet (level 30 needed)" in call(client, token, "update_game_settings", claim_reward="a trip")
+    assert "No reward" in call(client, token, "update_game_settings", claim_reward="zzz")
+    claimed = call(client, token, "update_game_settings", claim_reward="A MOVIE night")
+    got = claimed["settings"]["rewards"][0]["claimed_on"]
+    assert got and got[:2] == "20"
+    # Replacing the list keeps the claim of a reward with the same text and level.
+    again = call(client, token, "update_game_settings", rewards=[
+        {"level": 2, "text": "a movie night"}, {"level": 3, "text": "New"}])
+    assert again["settings"]["rewards"][0]["claimed_on"] == got and again["settings"]["rewards"][1]["claimed_on"] is None
+    assert call(client, token, "update_game_settings", rewards=[])["settings"]["rewards"] == []
+    assert "level" in call(client, token, "update_game_settings", rewards=[{"level": 1, "text": "x"}])
