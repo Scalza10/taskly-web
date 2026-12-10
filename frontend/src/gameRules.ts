@@ -10,14 +10,14 @@ export const SHIELDS_MAX = 2;
 export const PROPS = [
   "banner",
   "woodpile",
+  "tent",
   "lantern",
-  "anvil",
-  "bookshelf",
-  "garden",
-  "well",
-  "stable",
-  "watchtower",
-  "fountain",
+  "horse",
+  "standing stone",
+  "war drum",
+  "forge",
+  "tower",
+  "dragon skull",
 ];
 
 const LEVEL_FIRST_COST = 30;

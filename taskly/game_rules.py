@@ -14,14 +14,14 @@ SHIELDS_MAX = 2
 PROPS = [
     "banner",
     "woodpile",
+    "tent",
     "lantern",
-    "anvil",
-    "bookshelf",
-    "garden",
-    "well",
-    "stable",
-    "watchtower",
-    "fountain",
+    "horse",
+    "standing stone",
+    "war drum",
+    "forge",
+    "tower",
+    "dragon skull",
 ]
 
 LEVEL_FIRST_COST = 30
