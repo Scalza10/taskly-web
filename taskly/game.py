@@ -413,11 +413,12 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
         return {**day_of(conn, user_id, day), "xp_today": _xp_today(conn, user_id, day)}
     open_quests = [q for q in _quest_rows(conn, drow["id"]) if q["outcome"] is None]
     by_task: dict[str, dict] = {}
+    resolutions = resolutions or []
     for r in resolutions:
         if not isinstance(r, dict) or not isinstance(r.get("task_id"), str):
             raise GameError("each resolution needs a task_id and an outcome")
         outcome, task_id = r.get("outcome"), r.get("task_id")
-        if outcome not in _RESOLUTIONS:
+        if not isinstance(outcome, str) or outcome not in _RESOLUTIONS:
             raise GameError("outcome must be one of carry, reschedule, drop")
         if r.get("date") is not None:
             _check_day(r["date"] if isinstance(r["date"], str) else "")

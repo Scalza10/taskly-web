@@ -266,10 +266,15 @@ def test_a_carry_onto_a_closed_day_lapses_at_once_and_waits(conn, uid):
 
 
 def test_malformed_resolutions_and_ids_are_game_errors(conn, uid):
-    for bad in (["x"], [{"task_id": [1], "outcome": "drop"}], [{"outcome": "drop"}]):
+    for bad in (["x"], [{"task_id": [1], "outcome": "drop"}], [{"outcome": "drop"}],
+                [{"task_id": "t", "outcome": ["drop"]}]):
         with pytest.raises(game.GameError):
             game.close_day(conn, uid, D, bad, None)
     with pytest.raises(game.GameError):
         game.plan(conn, uid, D, [], [[1]])
     with pytest.raises(game.GameError):
         game.plan(conn, uid, D, [{"task_id": _task(conn, uid, "a"), "area_id": [1]}], [])
+
+
+def test_no_resolutions_at_all_means_none(conn, uid):
+    assert game.close_day(conn, uid, D, None, None)["closed"]
