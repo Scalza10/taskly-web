@@ -440,21 +440,55 @@ def test_a_daily_tracker_met_five_days_pays_the_week_once(conn, uid):
     assert game.log_tracker(conn, uid, tid, 5, "2026-12-14")["xp"] == 0  # next week starts over
 
 
+def _born(conn, tracker_id, day="2026-01-01"):
+    conn.execute("UPDATE trackers SET created_at = ? WHERE id = ?", (f"{day}T00:00:00Z", tracker_id))
+    conn.commit()
+
+
+def _paid(conn):
+    return {k.split(":")[0] for k in _ledger(conn)}
+
+
 def test_an_at_most_tracker_is_judged_only_on_closed_days(conn, uid):
-    tid = game.set_tracker(conn, uid, "Reels", unit="minutes", direction="at_most", target=60, period="day",
-                           week_days=1)["id"]
-    assert game.log_tracker(conn, uid, tid, 20, D)["xp"] == 0
+    reels = game.set_tracker(conn, uid, "Reels", unit="minutes", direction="at_most", target=60, period="day", week_days=1)["id"]
+    chat = game.set_tracker(conn, uid, "Chat", unit="minutes", direction="at_most", target=60, period="day", week_days=1)["id"]
+    _born(conn, reels)
+    _born(conn, chat)
+    assert game.log_tracker(conn, uid, reels, 20, D)["xp"] == 0
+    assert game.log_tracker(conn, uid, chat, 20, D)["xp"] == 0
     assert _xp_sum(conn, uid) == 0  # not closed yet
     with pytest.raises(game.NotFound):
         game.close_day(conn, uid, D, [], None, tracker_amounts=[{"tracker_id": "nope", "amount": 1}])
     with pytest.raises(game.GameError):
-        game.close_day(conn, uid, D, [], None, tracker_amounts=[{"tracker_id": tid, "amount": 0}])
-    game.close_day(conn, uid, D, [], None, tracker_amounts=[{"tracker_id": tid, "amount": 25}])
-    assert {k: v[1] for k, v in _ledger(conn).items()} == {f"{tid}:2026-W50": 15}
-    over = game.set_tracker(conn, uid, "Snacks", unit="count", direction="at_most", target=2, period="day", week_days=1)["id"]
-    game.log_tracker(conn, uid, over, 5, "2026-12-02")
+        game.close_day(conn, uid, D, [], None, tracker_amounts=[{"tracker_id": reels, "amount": 0}])
+    game.close_day(conn, uid, D, [], None,
+                   tracker_amounts=[{"tracker_id": reels, "amount": 50}, {"tracker_id": chat, "amount": 25}])
+    assert _ledger(conn) == {f"{chat}:2026-W50": (None, 15)}  # reels 70 > 60; chat 45 counts
+    assert game._totals(conn, reels, D)[0] == 70
+    game.log_tracker(conn, uid, reels, 5, "2026-12-02")
+    game.log_tracker(conn, uid, reels, -5, "2026-12-02")
     game.close_day(conn, uid, "2026-12-02", [], None)
-    assert f"{over}:2026-W49" not in _ledger(conn)  # over its limit
+    assert f"{reels}:2026-W49" in _ledger(conn)  # a quiet closed day is a hit
+
+
+def test_a_new_tracker_is_not_paid_for_weeks_before_it_existed(conn, uid):
+    for d in ("2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"):
+        game.close_day(conn, uid, d, [], None)
+    tid = game.set_tracker(conn, uid, "Reels", unit="minutes", direction="at_most", target=60, period="day", week_days=1)["id"]
+    _born(conn, tid, D)
+    game.settle(conn, uid, D)
+    assert _xp_sum(conn, uid) == 0
+    game.close_day(conn, uid, D, [], None)
+    assert _paid(conn) == {tid}  # the day it began counts
+
+
+def test_auto_closed_days_never_count_for_an_at_most_tracker(conn, uid):
+    tid = game.set_tracker(conn, uid, "Reels", unit="minutes", direction="at_most", target=60, period="day", week_days=1)["id"]
+    _born(conn, tid)
+    game.plan(conn, uid, "2026-12-01", [], [])
+    game.settle(conn, uid, D)
+    assert conn.execute("SELECT closed_by FROM days WHERE day = '2026-12-01'").fetchone()[0] == "auto"
+    assert _xp_sum(conn, uid) == 0
 
 
 def test_encounters_are_capped_and_need_a_web_link(conn, uid):
@@ -490,6 +524,7 @@ def test_yesterdays_offered_encounter_expires_but_doing_it_still_pays(conn, uid)
         game.update_encounter(conn, uid, e1["id"], "skipped")
     with pytest.raises(game.GameError):
         game.update_encounter(conn, uid, e2["id"], "taken")
+
     with pytest.raises(game.NotFound):
         game.update_encounter(conn, uid, "nope", "done")
 
@@ -506,3 +541,20 @@ def test_encounter_feedback_is_kept_in_any_state(conn, uid):
         game.update_encounter(conn, uid, e["id"], None, 2)
     with pytest.raises(game.GameError):
         game.update_encounter(conn, uid, e["id"], "bogus")
+
+
+def test_a_skipped_encounter_can_still_be_done_once(conn, uid):
+    e = game.offer_encounters(conn, uid, D, [{"title": "Read", "url": "https://example.com", "kind": "advance"}])[0]
+    game.update_encounter(conn, uid, e["id"], "skipped")
+    assert game.update_encounter(conn, uid, e["id"], "done")["xp"] == 5
+    assert _xp_sum(conn, uid) == 5
+
+
+def test_an_ended_boss_reports_its_stored_steps_not_the_live_checklist(conn, uid):
+    game.set_area(conn, uid, "Work")
+    t = _boss_task(conn, uid, steps=4)
+    game.start_boss(conn, uid, t, "Work", D)
+    game.retire_boss(conn, uid, t["id"])
+    tasks.update_task(conn, t["id"], uid, checklist=[{"id": "x", "text": "x", "done": True}])
+    view = game.boss_view(conn, conn.execute("SELECT * FROM bosses").fetchone())
+    assert (view["status"], view["hp"], view["max_hp"]) == ("retired", 4, 4)

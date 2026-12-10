@@ -312,9 +312,11 @@ def _settle_tracker_week(conn: sqlite3.Connection, user_id: int, tracker, week: 
     totals = {r["day"]: r["t"] for r in conn.execute(
         "SELECT day, SUM(amount) AS t FROM tracker_logs WHERE tracker_id = ? AND day BETWEEN ? AND ? GROUP BY day",
         (row["id"], monday.isoformat(), sunday.isoformat()))}
+    # Only days the user closed, and only from the day the tracker existed, are judged: auto-closed days and
+    # days before it began never count as hits.
     closed = {r["day"] for r in conn.execute(
-        "SELECT day FROM days WHERE user_id = ? AND closed_at IS NOT NULL AND day BETWEEN ? AND ?",
-        (user_id, monday.isoformat(), sunday.isoformat()))}
+        "SELECT day FROM days WHERE user_id = ? AND closed_by = 'user' AND day BETWEEN ? AND ? AND day >= date(?)",
+        (user_id, monday.isoformat(), sunday.isoformat(), row["created_at"]))}
     days = [{"total": totals.get(d.isoformat(), 0), "closed": d.isoformat() in closed}
             for d in (monday + timedelta(days=i) for i in range(7))]
     spec = {k: row[k] for k in ("target", "period", "week_days", "direction")}
@@ -617,8 +619,9 @@ def _unticked(raw) -> tuple[int, int]:
 
 def boss_view(conn: sqlite3.Connection, boss) -> dict:
     hp = max_hp = 0
-    if boss["status"] == "defeated":
+    if boss["status"] != "active":
         max_hp = boss["steps"] or 0
+        hp = 0 if boss["status"] == "defeated" else max_hp
     else:
         task = conn.execute("SELECT checklist FROM tasks WHERE id = ?", (boss["task_id"],)).fetchone() if boss["task_id"] else None
         if task is not None:
@@ -670,7 +673,7 @@ def retire_boss(conn: sqlite3.Connection, user_id: int, task_id: str) -> dict:
 # ---- encounters ----
 
 _ENCOUNTER_KINDS = ("advance", "explore")
-_ENCOUNTER_MOVES = {"offered": ("taken", "done", "skipped"), "taken": ("done", "skipped"), "expired": ("done",)}
+_ENCOUNTER_MOVES = {"offered": ("taken", "done", "skipped"), "taken": ("done", "skipped"), "skipped": ("done",), "expired": ("done",)}
 
 
 def _encounter_dict(row) -> dict:
