@@ -36,7 +36,8 @@ def test_initialize_and_the_tools(client, token):
     assert result["serverInfo"]["name"] == "Taskly" and "complete_task" in result["instructions"]
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list")["tools"]}
     assert set(tools) == {"list_lists", "list_tasks", "create_list", "add_tasks", "complete_task", "set_task_status",
-                          "update_task", "delete_task", "rename_list", "clear_done", "delete_list", "check_item"}
+                          "update_task", "delete_task", "rename_list", "clear_done", "delete_list", "check_item",
+                          "get_game", "plan_day", "close_day"}
     assert tools["check_item"]["annotations"]["destructiveHint"] is False
     assert tools["check_item"]["inputSchema"]["required"] == ["task_id", "item"]
     assert tools["rename_list"]["annotations"]["destructiveHint"] is False
@@ -57,6 +58,11 @@ def test_initialize_and_the_tools(client, token):
     assert item["required"] == ["title"]
     assert "checklist" in tools["update_task"]["inputSchema"]["properties"] and "check_item" in result["instructions"]
     assert "repeat" in tools["update_task"]["inputSchema"]["properties"] and "FROM=DONE" in result["instructions"]
+    assert tools["get_game"]["annotations"]["readOnlyHint"] is True
+    assert tools["plan_day"]["inputSchema"].get("required", []) == [] and "plan_day" in result["instructions"]
+    assert tools["close_day"]["annotations"]["idempotentHint"] is True
+    assert "$ref" not in json.dumps(tools["plan_day"]["inputSchema"])
+    assert "$ref" not in json.dumps(tools["close_day"]["inputSchema"])
 
 
 def test_no_token_points_at_the_sign_in(anon):
@@ -486,3 +492,47 @@ def test_the_2026_protocol_works_too(client, token):
     result = rpc(client, token, "tools/call", {"name": "list_lists", "arguments": {}, "_meta": meta},
                  headers={"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "list_lists"})
     assert json.loads(result["content"][0]["text"])["lists"][0]["name"] == "Groceries"
+
+
+DAY = "2026-12-10"
+
+
+def test_a_day_planned_and_finished_through_tools_is_cleared(client, token):
+    chores = new_list(client, "Chores")
+    old = new_task(client, chores["id"], "Old one")
+    planned = call(client, token, "plan_day", day=DAY, today=DAY, add=[
+        {"title": "Sweep", "list": "Chores"}, {"title": "Mop", "list": chores["id"]}, {"task_id": old["id"]}])
+    assert [q["title"] for q in planned["quests"]] == ["Sweep", "Mop", "Old one"]
+    for quest in planned["quests"]:
+        call(client, token, "complete_task", task_id=quest["task_id"], today=DAY)
+    game = call(client, token, "get_game", today=DAY)
+    assert game["day"]["verdict"] == "cleared" and game["hero"]["xp"] == 10
+
+
+def test_plan_day_refuses_what_is_not_the_users(client, token):
+    assert "No such task" in call(client, token, "plan_day", today=DAY, add=[{"task_id": str(uuid.uuid4())}])
+    assert "task_id" in call(client, token, "plan_day", today=DAY, add=[{"title": "x"}])
+    new_list(client, "Chores")
+    assert "zzz" in call(client, token, "plan_day", today=DAY, add=[{"title": "x", "list": "Chores", "area": "zzz"}])
+    assert "not planned" in call(client, token, "plan_day", today=DAY, remove=["abc"])
+
+
+def test_close_day_lists_what_is_unresolved(client, token):
+    new_list(client, "Chores")
+    call(client, token, "plan_day", today=DAY, add=[{"title": "Sweep", "list": "Chores"}, {"title": "Mop", "list": "Chores"}])
+    error = call(client, token, "close_day", today=DAY)
+    assert "Sweep" in error and "Mop" in error
+
+
+def test_close_day_reschedule_moves_the_due_date(client, token):
+    chores = new_list(client, "Chores")
+    sweep = new_task(client, chores["id"], "Sweep")
+    call(client, token, "plan_day", today=DAY, add=[{"task_id": sweep["id"]}])
+    assert "date" in call(client, token, "close_day", today=DAY,
+                          resolutions=[{"task_id": sweep["id"], "outcome": "reschedule"}])
+    closed = call(client, token, "close_day", today=DAY, summary="Slow day",
+                  resolutions=[{"task_id": sweep["id"], "outcome": "reschedule", "date": "2026-12-15"}])
+    assert closed["closed"] is True and closed["summary"] == "Slow day"
+    [task] = call(client, token, "list_tasks", list="Chores")["lists"][0]["tasks"]
+    assert task["due_date"] == "2026-12-15"
+    assert call(client, token, "close_day", today=DAY)["closed"] is True  # idempotent

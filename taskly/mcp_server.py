@@ -24,12 +24,12 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import AfterValidator, Field, StringConstraints, WithJsonSchema
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, WithJsonSchema
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import auth, db, lists, oauth, oauth_routes, snapshot, tasks
+from . import auth, db, game, lists, oauth, oauth_routes, snapshot, tasks
 from .routes import (CHECKLIST_MAX, DueDate, DueRepeat, DueTime, DueZone, ItemText, ListName, Notes, Repeat, Title,
                      calendar_day, due_problem)
 from .settings import Settings
@@ -58,7 +58,20 @@ checklist opens it again. Editing the steps never changes the status.
 delete_task removes one for everyone on its list, for good; clear_done removes a list's finished
 tasks, delete_list a whole list, also for everyone and for good. Only a list's owner renames
 (rename_list) or deletes it.
-Lists can be named by id or by name."""
+Lists can be named by id or by name.
+Taskly is also a game, the Quest: each day the user plans quests, which are ordinary tasks, and closes
+the day in the evening. The daily loop: in the morning call get_game, then plan_day to choose the day's
+quests (add by task_id, or by title and list to make the task; area names the area it counts for);
+in the evening call close_day, naming what happened to each quest left open: carry (to tomorrow),
+reschedule (to a date, which moves the task's due date) or drop. Finish quests with complete_task as
+usual; XP comes only from closures (a finished quest, a cleared day, a defeated boss, a week's tracker
+target met), never for planning. Always pass today, the user's date, to these tools. An area has at most
+one active boss, whose checklist is its HP. Encounters are small offers for the day and carry a link.
+Change the game's settings only after the user approves. Store only quest titles, links and game data
+here; never copy text from the user's private notes."""
+
+GAME_TODAY_HELP = ("The user's date today, YYYY-MM-DD. Leave it out for today in the game's time zone (set with "
+                   "update_game_settings), else UTC's.")
 
 REPEAT_HELP = ("How it repeats from its due date, an iCalendar RRULE: FREQ=DAILY, WEEKLY, MONTHLY or YEARLY, with "
                "INTERVAL, BYDAY (weekly: MO,TH), BYMONTHDAY (monthly, yearly) and BYMONTH (yearly); parts left out "
@@ -93,6 +106,42 @@ class NewTask(DueRepeat):
 
 # Spelled out in the tool's schema rather than as a $ref, which some clients don't follow.
 NewTaskItem = Annotated[NewTask, WithJsonSchema(NewTask.model_json_schema())]
+
+class QuestItem(BaseModel):
+    """A quest to add to a day: an existing task by task_id, or a new one by title and list."""
+    task_id: Annotated[str | None, Field(description="An existing task's id, from list_tasks.")] = None
+    title: Annotated[Title | None, Field(description="With list: the title of a new task to make.")] = None
+    area: Annotated[str | None, Field(description="The area's name or id the quest counts for. Leave out for none.")] = None
+    list: Annotated[str | None, Field(description="With title: the name or id of the list for the new task.")] = None
+
+
+class Resolution(BaseModel):
+    """What happens to a quest left open when a day closes."""
+    task_id: Annotated[str, Field(description="The quest's task id.")]
+    outcome: Annotated[Literal["carry", "reschedule", "drop"], Field(
+        description="carry (to the next day), reschedule (to date, which becomes its due date) or drop.")]
+    date: Annotated[DueDate | None, Field(description="With reschedule: the new day, YYYY-MM-DD.")] = None
+
+
+class TrackerAmount(BaseModel):
+    """An amount to add to a tracker for the day being closed."""
+    tracker: Annotated[str, Field(description="The tracker's name or id.")]
+    amount: Annotated[int, Field(description="How much to add, in the tracker's unit.")]
+
+
+# Spelled out in the tool's schema rather than as a $ref, which some clients don't follow.
+QuestItemSchema = Annotated[QuestItem, WithJsonSchema(QuestItem.model_json_schema())]
+ResolutionSchema = Annotated[Resolution, WithJsonSchema(Resolution.model_json_schema())]
+TrackerAmountSchema = Annotated[TrackerAmount, WithJsonSchema(TrackerAmount.model_json_schema())]
+
+
+def _game_call(fn, *args, **kwargs):
+    """fn's answer; the game's refusals become ToolErrors."""
+    try:
+        return fn(*args, **kwargs)
+    except (game.GameError, game.NotFound, game.Conflict) as error:
+        raise ToolError(str(error)) from None
+
 
 _user: contextvars.ContextVar[dict] = contextvars.ContextVar("taskly_mcp_user")
 
@@ -414,6 +463,78 @@ def build(settings: Settings) -> MCPServer:
             count = conn.execute("SELECT COUNT(*) FROM tasks WHERE list_id = ?", (list_id,)).fetchone()[0]
             lists.delete_list(conn, list_id)
         return {"deleted": {"id": view["id"], "name": view["name"], "members": view["members"], "tasks": count}}
+
+    @server.tool(annotations=READ)
+    def get_game(today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None) -> dict:
+        """The user's Quest today: hero level and XP, the streak, today's quests and their verdict, areas,
+        trackers, active bosses, encounters and rewards. Call it first, then plan_day."""
+        user = _user.get()
+        with connection() as conn:
+            return _game_call(lambda: game.state(conn, user["id"], game.today_for(conn, user["id"], today)))
+
+    @server.tool(annotations=WRITE)
+    def plan_day(
+        add: Annotated[list[QuestItemSchema] | None, Field(max_length=50, description=(
+            "Quests to add, each {task_id} for an existing task or {title, list} for a new one, with area? "
+            "(its name or id) for the area it counts for."))] = None,
+        remove: Annotated[list[str] | None, Field(max_length=50, description=(
+            "Task ids to take off the day. The task itself stays."))] = None,
+        day: Annotated[DueDate | None, Field(description="The day to plan, YYYY-MM-DD. Leave out for today.")] = None,
+        today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
+    ) -> dict:
+        """Choose the day's quests: add tasks (or make new ones) and remove some. A closed day can't change.
+        Returns the day with its quests."""
+        user = _user.get()
+        with connection() as conn:
+            def run():
+                the_day = day or game.today_for(conn, user["id"], today)
+                items = []
+                for item in add or []:
+                    if item.task_id:
+                        task_id = _my_task(conn, user["id"], item.task_id)["id"]
+                    elif item.title and item.list:
+                        task_id = _add(conn, find_list(conn, user["id"], item.list), user["id"], item.title)["id"]
+                    else:
+                        raise ToolError("Each quest to add needs a task_id, or a title and a list.")
+                    entry = {"task_id": task_id}
+                    if item.area:
+                        entry["area_id"] = game.find_area(conn, user["id"], item.area)["id"]
+                    items.append(entry)
+                return game.plan(conn, user["id"], the_day, items, remove or [])
+            return _game_call(run)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True,
+                                             openWorldHint=False))
+    def close_day(
+        resolutions: Annotated[list[ResolutionSchema] | None, Field(max_length=50, description=(
+            "What happens to each quest still open, {task_id, outcome: carry|reschedule|drop, date?}; "
+            "reschedule needs a date."))] = None,
+        summary: Annotated[str | None, Field(max_length=400, description="A line about the day. Optional.")] = None,
+        trackers: Annotated[list[TrackerAmountSchema] | None, Field(max_length=50, description=(
+            "Amounts to log for the day on trackers, {tracker, amount}."))] = None,
+        day: Annotated[DueDate | None, Field(description="The day to close, YYYY-MM-DD. Leave out for today.")] = None,
+        today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
+    ) -> dict:
+        """Close the day: every quest still open needs a resolution (carry, reschedule or drop), else the
+        error lists them. Closing a closed day only updates its summary. Returns the day and the XP it earned."""
+        user = _user.get()
+        moved = [r for r in resolutions or [] if r.outcome == "reschedule"]
+        for r in moved:
+            if not r.date:
+                raise ToolError("reschedule needs a date, YYYY-MM-DD.")
+        with connection() as conn:
+            def run():
+                the_day = day or game.today_for(conn, user["id"], today)
+                for r in moved:
+                    _my_task(conn, user["id"], r.task_id)
+                amounts = [{"tracker_id": game.find_tracker(conn, user["id"], t.tracker)["id"], "amount": t.amount}
+                           for t in trackers or []]
+                result = game.close_day(conn, user["id"], the_day, [r.model_dump() for r in resolutions or []],
+                                        summary, "user", amounts)
+                for r in moved:
+                    tasks.update_task(conn, r.task_id, user["id"], due_date=r.date)
+                return result
+            return _game_call(run)
 
     return server
 
