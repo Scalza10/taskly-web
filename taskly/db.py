@@ -168,6 +168,83 @@ MIGRATIONS = [
     ALTER TABLE tasks ADD COLUMN checklist TEXT CHECK (checklist IS NULL OR (json_valid(checklist)
         AND json_type(checklist) = 'array' AND json_array_length(checklist) > 0));
     """,
+    # 12: the Quest layer (game.py, game_rules.py): a daily-quest game over the tasks. Areas, days with their
+    # quests, bosses, trackers and their logs, encounters, and an append-only XP ledger (xp > 0, one row per
+    # source key). A task's deletion keeps its quest and boss rows (task_id SET NULL).
+    """
+    CREATE TABLE game_profiles (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        time_zone TEXT CHECK (time_zone IS NULL OR time_zone <> ''),
+        daily_quest_count INTEGER NOT NULL DEFAULT 3 CHECK (daily_quest_count BETWEEN 1 AND 10),
+        settings TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings) AND json_type(settings) = 'object'),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
+    CREATE TABLE areas (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40), emoji TEXT NOT NULL DEFAULT '' CHECK (length(emoji) <= 16),
+        tone TEXT CHECK (tone IS NULL OR tone <> ''), position INTEGER NOT NULL DEFAULT 0, archived_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
+    CREATE UNIQUE INDEX areas_user_name ON areas(user_id, name COLLATE NOCASE);
+    CREATE TABLE days (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day TEXT NOT NULL CHECK (date(day) IS day), cleared_at TEXT, closed_at TEXT,
+        closed_by TEXT CHECK (closed_by IS NULL OR closed_by IN ('user', 'auto')),
+        summary TEXT CHECK (summary IS NULL OR (summary <> '' AND closed_at IS NOT NULL)),
+        CHECK ((closed_at IS NULL) = (closed_by IS NULL)), UNIQUE (user_id, day));
+    CREATE TABLE day_quests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, day_id INTEGER NOT NULL REFERENCES days(id) ON DELETE CASCADE,
+        task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL, area_id TEXT REFERENCES areas(id), title TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'quest' CHECK (kind IN ('quest', 'bonus')),
+        outcome TEXT CHECK (outcome IS NULL OR outcome IN ('done', 'carried', 'rescheduled', 'dropped', 'lapsed')),
+        done_by INTEGER REFERENCES users(id), resolved_at TEXT,
+        carried_from INTEGER REFERENCES day_quests(id) ON DELETE SET NULL, position INTEGER NOT NULL DEFAULT 0,
+        CHECK ((outcome IS NULL) = (resolved_at IS NULL)), CHECK (done_by IS NULL OR outcome = 'done'));
+    CREATE INDEX day_quests_day_id ON day_quests(day_id);
+    CREATE INDEX day_quests_task_id ON day_quests(task_id);
+    CREATE UNIQUE INDEX day_quests_once ON day_quests(day_id, task_id);
+    CREATE TABLE bosses (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        area_id TEXT NOT NULL REFERENCES areas(id), task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+        title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'defeated', 'retired')),
+        steps INTEGER CHECK (steps IS NULL OR steps >= 0), started_on TEXT NOT NULL CHECK (date(started_on) IS started_on),
+        ended_at TEXT, CHECK ((status = 'active') = (ended_at IS NULL)));
+    CREATE UNIQUE INDEX bosses_one_active ON bosses(user_id, area_id) WHERE status = 'active';
+    CREATE INDEX bosses_task_id ON bosses(task_id);
+    CREATE TABLE trackers (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        area_id TEXT REFERENCES areas(id), name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+        unit TEXT NOT NULL CHECK (unit IN ('count', 'minutes', 'reps', 'pages', 'yesno')),
+        direction TEXT NOT NULL CHECK (direction IN ('at_least', 'at_most')),
+        target INTEGER NOT NULL CHECK (target BETWEEN 1 AND 100000),
+        period TEXT NOT NULL CHECK (period IN ('day', 'week')),
+        week_days INTEGER CHECK (((period = 'day') = (week_days IS NOT NULL)) AND (week_days IS NULL OR week_days BETWEEN 1 AND 7)),
+        position INTEGER NOT NULL DEFAULT 0, archived_at TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        CHECK (unit <> 'yesno' OR (target = 1 AND direction = 'at_least')));
+    CREATE UNIQUE INDEX trackers_user_name ON trackers(user_id, name COLLATE NOCASE);
+    CREATE TABLE tracker_logs (
+        id TEXT PRIMARY KEY, tracker_id TEXT NOT NULL REFERENCES trackers(id) ON DELETE CASCADE,
+        day TEXT NOT NULL CHECK (date(day) IS day),
+        amount INTEGER NOT NULL CHECK (amount <> 0 AND amount BETWEEN -100000 AND 100000),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
+    CREATE INDEX tracker_logs_tracker_day ON tracker_logs(tracker_id, day);
+    CREATE TABLE encounters (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day TEXT NOT NULL CHECK (date(day) IS day), area_id TEXT REFERENCES areas(id),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+        url TEXT NOT NULL CHECK (url GLOB 'http://*' OR url GLOB 'https://*'),
+        kind TEXT NOT NULL CHECK (kind IN ('advance', 'explore')),
+        minutes INTEGER NOT NULL DEFAULT 20 CHECK (minutes BETWEEN 1 AND 30), why TEXT CHECK (why IS NULL OR why <> ''),
+        state TEXT NOT NULL DEFAULT 'offered' CHECK (state IN ('offered', 'taken', 'done', 'skipped', 'expired')),
+        feedback INTEGER CHECK (feedback IS NULL OR feedback IN (-1, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
+    CREATE INDEX encounters_user_day ON encounters(user_id, day);
+    CREATE TABLE xp_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        area_id TEXT REFERENCES areas(id),
+        source TEXT NOT NULL CHECK (source IN ('day', 'boss', 'tracker_week', 'encounter')), source_key TEXT NOT NULL,
+        xp INTEGER NOT NULL CHECK (xp > 0), day TEXT NOT NULL CHECK (date(day) IS day),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), UNIQUE (user_id, source, source_key));
+    CREATE INDEX xp_ledger_user_day ON xp_ledger(user_id, day);
+    """,
 ]
 
 

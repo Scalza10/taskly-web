@@ -336,3 +336,55 @@ def test_deleting_a_list_deletes_its_tasks_and_members(tmp_path):
         conn.execute("DELETE FROM lists WHERE id = 'l1'")
     assert rows(path, "SELECT * FROM tasks") == []
     assert rows(path, "SELECT * FROM list_members") == []
+
+
+def test_migration_12_adds_the_game_tables(tmp_path, monkeypatch):
+    path = str(tmp_path / "taskly.db")
+    migrate_to(path, 11, monkeypatch)
+    assert db.migrate(path) == 12
+    with closing(db.connect(path)) as conn, conn:
+        conn.execute("INSERT INTO users (username, password_hash) VALUES ('maria', 'x')")
+        conn.execute("INSERT INTO areas (id, user_id, name) VALUES ('a1', 1, 'Health')")
+        conn.execute("INSERT INTO days (user_id, day) VALUES (1, '2026-12-10')")
+        conn.commit()  # a refused statement rolls back its transaction: keep the setup
+
+        def refused(sql):
+            try:
+                with conn:
+                    conn.execute(sql)
+            except sqlite3.IntegrityError:
+                return
+            raise AssertionError(f"should be refused: {sql}")
+
+        ledger = "INSERT INTO xp_ledger (user_id, source, source_key, xp, day) VALUES (1, 'day', 'k', {xp}, '2026-12-10')"
+        refused(ledger.format(xp=0))
+        conn.execute(ledger.format(xp=10))
+        refused(ledger.format(xp=10))  # same (user, source, source_key)
+
+        boss = "INSERT INTO bosses (id, user_id, area_id, title, started_on, {extra}) VALUES ('{id}', 1, 'a1', 'B', '2026-12-10', {vals})"
+        conn.execute(boss.format(extra="status", id="b1", vals="'active'"))
+        refused(boss.format(extra="status", id="b2", vals="'active'"))
+        conn.execute("UPDATE bosses SET status = 'defeated', ended_at = '2026-12-11T00:00:00Z' WHERE id = 'b1'")
+        conn.execute(boss.format(extra="status", id="b2", vals="'active'"))
+
+        refused("INSERT INTO encounters (id, user_id, day, title, url, kind) "
+                "VALUES ('e1', 1, '2026-12-10', 'T', 'javascript:alert(1)', 'explore')")
+        refused("UPDATE days SET summary = 'hello' WHERE user_id = 1")
+
+
+def test_deleting_a_quests_task_keeps_the_record(tmp_path):
+    path = str(tmp_path / "taskly.db")
+    db.migrate(path)
+    with closing(db.connect(path)) as conn, conn:
+        conn.execute("INSERT INTO users (username, password_hash) VALUES ('maria', 'x')")
+        conn.execute("INSERT INTO lists (id, name, owner_id) VALUES ('l1', 'Food', 1)")
+        conn.execute("INSERT INTO tasks (id, list_id, title) VALUES ('t1', 'l1', 'Milk')")
+        conn.execute("INSERT INTO areas (id, user_id, name) VALUES ('a1', 1, 'Health')")
+        conn.execute("INSERT INTO days (user_id, day) VALUES (1, '2026-12-10')")
+        conn.execute("INSERT INTO day_quests (day_id, task_id, title) VALUES (1, 't1', 'Milk')")
+        conn.execute("INSERT INTO bosses (id, user_id, area_id, task_id, title, started_on) "
+                     "VALUES ('b1', 1, 'a1', 't1', 'Milk', '2026-12-10')")
+        conn.execute("DELETE FROM tasks WHERE id = 't1'")
+        conn.execute("DELETE FROM lists WHERE id = 'l1'")
+    assert rows(path, "SELECT task_id FROM day_quests") == [{"task_id": None}]
+    assert rows(path, "SELECT task_id FROM bosses") == [{"task_id": None}]
