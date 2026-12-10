@@ -703,3 +703,16 @@ def test_claiming_a_reward_dates_it(client, token, conn):
     assert again["settings"]["rewards"][0]["claimed_on"] == got and again["settings"]["rewards"][1]["claimed_on"] is None
     assert call(client, token, "update_game_settings", rewards=[])["settings"]["rewards"] == []
     assert "level" in call(client, token, "update_game_settings", rewards=[{"level": 1, "text": "x"}])
+
+
+def test_a_refused_claim_changes_no_settings(client, token):
+    base = call(client, token, "update_game_settings", rewards=[{"level": 9, "text": "Old"}])
+    old_id = base["settings"]["rewards"][0]["id"]
+    error = call(client, token, "update_game_settings", rewards=[{"level": 30, "text": "A trip"}],
+                 claim_reward="a trip", nudges="eager", time_zone="America/New_York")
+    assert "not unlocked yet (level 30 needed)" in error
+    after = call(client, token, "get_game", today=DAY)
+    assert [r["text"] for r in after["settings"]["rewards"]] == ["Old"]
+    assert after["settings"].get("nudges") != "eager" and after["time_zone"] != "America/New_York"
+    again = call(client, token, "update_game_settings", rewards=[{"level": 9, "text": "old"}])
+    assert again["settings"]["rewards"][0]["id"] == old_id

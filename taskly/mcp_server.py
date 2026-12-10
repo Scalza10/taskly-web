@@ -744,26 +744,35 @@ def build(settings: Settings) -> MCPServer:
                 for key, value in (("quiet_hours", quiet_hours), ("season", season)):
                     if value is not None:
                         patch[key] = value.model_dump() if value != "" else None
-                if rewards is not None:
+                if rewards is not None or claim_reward is not None:
                     old = game.profile(conn, user["id"])["settings"].get("rewards", [])
-                    claimed = {(r["text"].casefold(), r["level"]): r.get("claimed_on") for r in old}
-                    patch["rewards"] = [{"id": str(uuid4()), "level": r.level, "area": r.area, "text": r.text,
-                                         "claimed_on": claimed.get((r.text.casefold(), r.level))} for r in rewards]
+                    if rewards is not None:
+                        keep = {(r["text"].casefold(), r["level"]): r for r in old}
+                        listed = []
+                        for r in rewards:
+                            was = keep.get((r.text.casefold(), r.level), {})
+                            listed.append({"id": was.get("id") or str(uuid4()), "level": r.level, "area": r.area,
+                                           "text": r.text, "claimed_on": was.get("claimed_on")})
+                    else:
+                        listed = [dict(r) for r in old]
+                    if claim_reward is not None:  # settled in memory: a refusal writes nothing
+                        today = game.today_for(conn, user["id"], None)
+                        ref = claim_reward.strip()
+                        found = next((r for r in listed if r["id"] == ref), None) or next(
+                            (r for r in listed if r["text"].casefold() == ref.casefold()), None)
+                        if found is None:
+                            raise ToolError(f"No reward {claim_reward!r}. Rewards come from get_game.")
+                        shown = game.state(conn, user["id"], today)
+                        names = {a["id"]: a["level"] for a in shown["areas"]}
+                        names.update({a["name"].casefold(): a["level"] for a in shown["areas"]})
+                        have = shown["hero"]["level"] if not found["area"] else names.get(
+                            found["area"], names.get(str(found["area"]).casefold(), 0))
+                        if have < found["level"]:
+                            raise ToolError(f"{found['text']!r} is not unlocked yet (level {found['level']} needed)")
+                        found["claimed_on"] = today
+                    patch["rewards"] = listed
                 result = game.update_profile(conn, user["id"], time_zone=time_zone,
                                              daily_quest_count=daily_quest_count, settings=patch or None)
-                if claim_reward is not None:
-                    today = game.today_for(conn, user["id"], None)
-                    ref = claim_reward.strip().casefold()
-                    shown = game.state(conn, user["id"], today)["rewards"]
-                    found = next((r for r in shown if r["id"] == claim_reward.strip()), None) or next(
-                        (r for r in shown if r["text"].casefold() == ref), None)
-                    if found is None:
-                        raise ToolError(f"No reward {claim_reward!r}. Rewards come from get_game.")
-                    if not found["unlocked"]:
-                        raise ToolError(f"{found['text']!r} is not unlocked yet (level {found['level']} needed)")
-                    stored = [{**r, "claimed_on": today} if r["id"] == found["id"] else r
-                              for r in result["settings"].get("rewards", [])]
-                    result = game.update_profile(conn, user["id"], settings={"rewards": stored})
                 return result
             return _game_call(run)
 
