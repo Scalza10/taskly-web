@@ -627,3 +627,23 @@ def test_rewards_unlock_at_their_level(conn, uid):
     rewards = {r["id"]: r for r in game.state(conn, uid, D)["rewards"]}
     assert rewards["r1"]["unlocked"] is True and rewards["r2"]["unlocked"] is False and rewards["r3"]["unlocked"] is False
     assert rewards["r3"]["claimed_on"] == "2026-12-01" and rewards["r1"]["claimed_on"] is None
+
+
+def test_state_pose_is_victory_the_day_a_boss_falls(conn, uid):
+    game.set_area(conn, uid, "Work")
+    t = _boss_task(conn, uid)
+    game.start_boss(conn, uid, t, "Work", D)
+    today = game.today_for(conn, uid, None)
+    assert game.state(conn, uid, today)["knight"]["pose"] == "idle"
+    for i in range(4):
+        tasks.update_task(conn, t["id"], uid, check=(f"c{i}", True))
+    s = game.state(conn, uid, today)
+    assert s["knight"]["pose"] == "victory" and len(s["trophies"]) == 1
+
+
+def test_an_at_most_trackers_day_hit_needs_a_day_the_user_closed(conn, uid):
+    game.set_tracker(conn, uid, "Sugar", unit="count", direction="at_most", target=5, period="day")
+    game.close_day(conn, uid, D, [], None, closed_by="auto")
+    assert game.state(conn, uid, D)["trackers"][0]["day_hit"] is False
+    game.close_day(conn, uid, "2026-12-11", [], None)
+    assert game.state(conn, uid, "2026-12-11")["trackers"][0]["day_hit"] is True

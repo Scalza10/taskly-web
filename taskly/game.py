@@ -790,7 +790,7 @@ def _tracker_state(conn: sqlite3.Connection, user_id: int, row, today: str, mond
     days = [{"total": totals.get(d.isoformat(), 0), "closed": d.isoformat() in closed}
             for d in (monday + timedelta(days=i) for i in range(7))]
     spec = {k: row[k] for k in ("target", "period", "week_days", "direction")}
-    today_closed = conn.execute("SELECT 1 FROM days WHERE user_id = ? AND day = ? AND closed_at IS NOT NULL",
+    today_closed = conn.execute("SELECT 1 FROM days WHERE user_id = ? AND day = ? AND closed_by = 'user'",
                                 (user_id, today)).fetchone() is not None
     met = game_rules.tracker_week_met(spec, days)
     if row["direction"] == "at_most" and row["period"] == "week" and sunday.isoformat() >= today:
@@ -858,7 +858,7 @@ def state(conn: sqlite3.Connection, user_id: int, today: str) -> dict:
         recent.append({"day": r["day"], "verdict": game_rules.day_verdict(quests), "summary": r["summary"]})
 
     if today_day["cleared"] or conn.execute(
-            "SELECT 1 FROM bosses WHERE user_id = ? AND status = 'defeated' AND date(ended_at) = ?", (user_id, today)).fetchone():
+            "SELECT 1 FROM xp_ledger WHERE user_id = ? AND source = 'boss' AND day = ?", (user_id, today)).fetchone():
         pose = "victory"
     elif today_day["closed"]:
         pose = "rest"
