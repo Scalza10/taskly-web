@@ -1,0 +1,177 @@
+// The Quest's rules, pure: no network, no clock. taskly/game_rules.py works them out the same way;
+// both are tested on game.cases.json.
+
+export const DAY_HERO_XP = 10;
+export const DAY_AREA_XP = 5;
+export const TRACKER_WEEK_XP = 15;
+export const ENCOUNTER_XP = 5;
+export const ENCOUNTERS_PER_DAY_MAX = 2;
+export const SHIELDS_MAX = 2;
+export const PROPS = [
+  "banner",
+  "woodpile",
+  "lantern",
+  "anvil",
+  "bookshelf",
+  "garden",
+  "well",
+  "stable",
+  "watchtower",
+  "fountain",
+];
+
+const LEVEL_FIRST_COST = 30;
+const LEVEL_COST_STEP = 15;
+const BOSS_BASE_XP = 20;
+const BOSS_STEP_XP = 5;
+const BOSS_MAX_XP = 100;
+const COMPOUND_RATE = 1.01;
+const SHIELD_EVERY = 7;
+const MISSES_TO_BREAK = 2;
+const LEVELS_PER_PROP = 5;
+const ARMOR_TIERS: [number, string][] = [
+  [35, "gilded"],
+  [20, "plate"],
+  [10, "scale"],
+  [5, "chain"],
+  [1, "leather"],
+];
+const ROMAN_DIGITS: [number, string][] = [
+  [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
+  [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+];
+const DAY_MS = 86_400_000;
+
+export type Verdict = "cleared" | "open" | "rested";
+export type Award = [string | null, string, number];
+
+// Level 1 costs 30 XP, and each next level 15 more than the one before.
+export function levelFor(xp: number): { level: number; into: number; need: number } {
+  let level = 1;
+  let need = LEVEL_FIRST_COST;
+  let left = Math.max(xp, 0);
+  while (left >= need) {
+    left -= need;
+    level += 1;
+    need += LEVEL_COST_STEP;
+  }
+  return { level, into: left, need };
+}
+
+// Standard numerals; from 4000 on, more leading Ms.
+export function roman(n: number): string {
+  let out = "";
+  for (const [value, digits] of ROMAN_DIGITS) {
+    out += digits.repeat(Math.floor(n / value));
+    n %= value;
+  }
+  return out;
+}
+
+export const compound = (cleared: number): number => COMPOUND_RATE ** cleared;
+
+export const compoundLabel = (cleared: number): string => `×${compound(cleared).toFixed(2)}`;
+
+// cleared: every quest done (and there is one); open: one still undecided; else rested. Bonus ones don't count.
+export function dayVerdict(quests: { kind: string; outcome: string | null }[]): Verdict {
+  const outcomes = quests.filter((q) => q.kind === "quest").map((q) => q.outcome);
+  if (outcomes.some((o) => o === null)) return "open";
+  if (outcomes.length > 0 && outcomes.every((o) => o === "done")) return "cleared";
+  return "rested";
+}
+
+export function dayAwards(dayId: number, doneAreas: (string | null)[]): Award[] {
+  const awards: Award[] = [[null, `day:${dayId}`, DAY_HERO_XP]];
+  const areas = [...new Set(doneAreas.filter((a): a is string => a !== null))].sort();
+  for (const area of areas) awards.push([area, `day:${dayId}:${area}`, DAY_AREA_XP]);
+  return awards;
+}
+
+export const bossXp = (steps: number): number => Math.min(BOSS_MAX_XP, BOSS_BASE_XP + BOSS_STEP_XP * steps);
+
+// "2026-W50": the ISO week (Monday first; the week with the year's first Thursday is week 1).
+export function isoWeek(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  const weekday = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - weekday + 3); // this week's Thursday decides the year
+  const year = date.getUTCFullYear();
+  const yearStart = Date.UTC(year, 0, 1);
+  const week = Math.floor((date.getTime() - yearStart) / DAY_MS / 7) + 1;
+  return `${year}-W${String(week).padStart(2, "0")}`;
+}
+
+export function trackerDayHit(direction: string, target: number, total: number, closed: boolean): boolean {
+  const t = Math.max(total, 0);
+  if (direction === "at_least") return t >= target;
+  return closed && t <= target;
+}
+
+export interface TrackerRule {
+  direction: string;
+  target: number;
+  period: string;
+  week_days: number;
+}
+
+export function trackerWeekMet(tracker: TrackerRule, days: { total: number; closed: boolean }[]): boolean {
+  if (tracker.period === "day") {
+    const hits = days.filter((d) => trackerDayHit(tracker.direction, tracker.target, d.total, d.closed)).length;
+    return hits >= tracker.week_days;
+  }
+  const total = days.reduce((sum, d) => sum + Math.max(d.total, 0), 0);
+  if (tracker.direction === "at_least") return total >= tracker.target;
+  return days.some((d) => d.closed) && total <= tracker.target;
+}
+
+// Cleared days in a row. One miss is forgiven; a second in a row ends the run unless a shield (one earned per
+// 7 cleared days, at most SHIELDS_MAX) covers it. Rest weekdays (0 = Monday) don't count against it.
+export function streak(
+  days: { day: string; cleared: boolean }[],
+  today: string,
+  restWeekdays: number[],
+): { streak: number; best: number; shields: number } {
+  const clearedOn = new Map(days.filter((d) => d.day < today).map((d) => [d.day, d.cleared]));
+  let run = 0;
+  let best = 0;
+  let shields = 0;
+  let misses = 0;
+  if (clearedOn.size > 0) {
+    const first = [...clearedOn.keys()].sort()[0];
+    const end = Date.parse(`${today}T00:00:00Z`);
+    for (let t = Date.parse(`${first}T00:00:00Z`); t < end; t += DAY_MS) {
+      const day = new Date(t);
+      if (clearedOn.get(day.toISOString().slice(0, 10))) {
+        run += 1;
+        if (run % SHIELD_EVERY === 0) shields = Math.min(SHIELDS_MAX, shields + 1);
+        misses = 0;
+      } else if (!restWeekdays.includes((day.getUTCDay() + 6) % 7)) {
+        misses += 1;
+        if (misses >= MISSES_TO_BREAK) {
+          if (shields > 0) {
+            shields -= 1;
+          } else {
+            run = 0;
+            shields = 0;
+          }
+          misses = 0;
+        }
+      }
+      best = Math.max(best, run);
+    }
+  }
+  return { streak: run, best, shields };
+}
+
+export function armorTier(level: number): string {
+  return (ARMOR_TIERS.find(([from]) => level >= from) ?? ARMOR_TIERS[ARMOR_TIERS.length - 1])[1];
+}
+
+// One camp prop per 5 levels; once the list is used up it starts again as "banner II", "woodpile II"...
+export function props(level: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < Math.floor(level / LEVELS_PER_PROP); i++) {
+    const lap = Math.floor(i / PROPS.length);
+    out.push(PROPS[i % PROPS.length] + (lap > 0 ? ` ${roman(lap + 1)}` : ""));
+  }
+  return out;
+}

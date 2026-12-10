@@ -1,0 +1,1038 @@
+{
+ "level": [
+  {
+   "name": "zero",
+   "in": 0,
+   "out": {
+    "level": 1,
+    "into": 0,
+    "need": 30
+   }
+  },
+  {
+   "name": "just under two",
+   "in": 29,
+   "out": {
+    "level": 1,
+    "into": 29,
+    "need": 30
+   }
+  },
+  {
+   "name": "two",
+   "in": 30,
+   "out": {
+    "level": 2,
+    "into": 0,
+    "need": 45
+   }
+  },
+  {
+   "name": "three",
+   "in": 75,
+   "out": {
+    "level": 3,
+    "into": 0,
+    "need": 60
+   }
+  },
+  {
+   "name": "four",
+   "in": 135,
+   "out": {
+    "level": 4,
+    "into": 0,
+    "need": 75
+   }
+  },
+  {
+   "name": "ten",
+   "in": 810,
+   "out": {
+    "level": 10,
+    "into": 0,
+    "need": 165
+   }
+  }
+ ],
+ "roman": [
+  {
+   "name": "1",
+   "in": 1,
+   "out": "I"
+  },
+  {
+   "name": "4",
+   "in": 4,
+   "out": "IV"
+  },
+  {
+   "name": "9",
+   "in": 9,
+   "out": "IX"
+  },
+  {
+   "name": "14",
+   "in": 14,
+   "out": "XIV"
+  },
+  {
+   "name": "40",
+   "in": 40,
+   "out": "XL"
+  },
+  {
+   "name": "1994",
+   "in": 1994,
+   "out": "MCMXCIV"
+  },
+  {
+   "name": "3999",
+   "in": 3999,
+   "out": "MMMCMXCIX"
+  },
+  {
+   "name": "4000",
+   "in": 4000,
+   "out": "MMMM"
+  }
+ ],
+ "compound": [
+  {
+   "name": "0",
+   "in": 0,
+   "out": "×1.00"
+  },
+  {
+   "name": "1",
+   "in": 1,
+   "out": "×1.01"
+  },
+  {
+   "name": "47",
+   "in": 47,
+   "out": "×1.60"
+  },
+  {
+   "name": "100",
+   "in": 100,
+   "out": "×2.70"
+  },
+  {
+   "name": "365",
+   "in": 365,
+   "out": "×37.78"
+  }
+ ],
+ "verdict": [
+  {
+   "name": "all done",
+   "in": [
+    {
+     "kind": "quest",
+     "outcome": "done"
+    },
+    {
+     "kind": "quest",
+     "outcome": "done"
+    }
+   ],
+   "out": "cleared"
+  },
+  {
+   "name": "one open",
+   "in": [
+    {
+     "kind": "quest",
+     "outcome": "done"
+    },
+    {
+     "kind": "quest",
+     "outcome": null
+    }
+   ],
+   "out": "open"
+  },
+  {
+   "name": "one dropped",
+   "in": [
+    {
+     "kind": "quest",
+     "outcome": "done"
+    },
+    {
+     "kind": "quest",
+     "outcome": "dropped"
+    }
+   ],
+   "out": "rested"
+  },
+  {
+   "name": "only bonus done",
+   "in": [
+    {
+     "kind": "bonus",
+     "outcome": "done"
+    }
+   ],
+   "out": "rested"
+  },
+  {
+   "name": "empty",
+   "in": [],
+   "out": "rested"
+  },
+  {
+   "name": "bonus open, quests done",
+   "in": [
+    {
+     "kind": "quest",
+     "outcome": "done"
+    },
+    {
+     "kind": "bonus",
+     "outcome": null
+    }
+   ],
+   "out": "cleared"
+  }
+ ],
+ "awards": [
+  {
+   "name": "no area",
+   "in": {
+    "day_id": 7,
+    "done_areas": []
+   },
+   "out": [
+    [
+     null,
+     "day:7",
+     10
+    ]
+   ]
+  },
+  {
+   "name": "two areas with a repeat",
+   "in": {
+    "day_id": 7,
+    "done_areas": [
+     "mind",
+     "body",
+     "mind"
+    ]
+   },
+   "out": [
+    [
+     null,
+     "day:7",
+     10
+    ],
+    [
+     "body",
+     "day:7:body",
+     5
+    ],
+    [
+     "mind",
+     "day:7:mind",
+     5
+    ]
+   ]
+  },
+  {
+   "name": "None mixed in",
+   "in": {
+    "day_id": 9,
+    "done_areas": [
+     null,
+     "body",
+     null
+    ]
+   },
+   "out": [
+    [
+     null,
+     "day:9",
+     10
+    ],
+    [
+     "body",
+     "day:9:body",
+     5
+    ]
+   ]
+  }
+ ],
+ "boss_xp": [
+  {
+   "name": "0",
+   "in": 0,
+   "out": 20
+  },
+  {
+   "name": "3",
+   "in": 3,
+   "out": 35
+  },
+  {
+   "name": "16",
+   "in": 16,
+   "out": 100
+  },
+  {
+   "name": "50",
+   "in": 50,
+   "out": 100
+  }
+ ],
+ "iso_week": [
+  {
+   "name": "2026-12-10",
+   "in": "2026-12-10",
+   "out": "2026-W50"
+  },
+  {
+   "name": "2027-01-01",
+   "in": "2027-01-01",
+   "out": "2026-W53"
+  },
+  {
+   "name": "2027-01-04",
+   "in": "2027-01-04",
+   "out": "2027-W01"
+  }
+ ],
+ "tracker_day": [
+  {
+   "name": "at_least hit",
+   "in": {
+    "direction": "at_least",
+    "target": 5,
+    "total": 5,
+    "closed": false
+   },
+   "out": true
+  },
+  {
+   "name": "at_least miss",
+   "in": {
+    "direction": "at_least",
+    "target": 5,
+    "total": 4,
+    "closed": true
+   },
+   "out": false
+  },
+  {
+   "name": "at_most on an open day",
+   "in": {
+    "direction": "at_most",
+    "target": 2,
+    "total": 1,
+    "closed": false
+   },
+   "out": false
+  },
+  {
+   "name": "at_most closed hit",
+   "in": {
+    "direction": "at_most",
+    "target": 2,
+    "total": 2,
+    "closed": true
+   },
+   "out": true
+  },
+  {
+   "name": "at_most closed miss",
+   "in": {
+    "direction": "at_most",
+    "target": 2,
+    "total": 3,
+    "closed": true
+   },
+   "out": false
+  },
+  {
+   "name": "negative counts as 0",
+   "in": {
+    "direction": "at_most",
+    "target": 0,
+    "total": -3,
+    "closed": true
+   },
+   "out": true
+  },
+  {
+   "name": "negative at_least",
+   "in": {
+    "direction": "at_least",
+    "target": 1,
+    "total": -3,
+    "closed": true
+   },
+   "out": false
+  }
+ ],
+ "tracker_week": [
+  {
+   "name": "daily 5 of 7 met",
+   "in": {
+    "tracker": {
+     "direction": "at_least",
+     "target": 3,
+     "period": "day",
+     "week_days": 5
+    },
+    "days": [
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 0,
+      "closed": true
+     },
+     {
+      "total": 0,
+      "closed": true
+     }
+    ]
+   },
+   "out": true
+  },
+  {
+   "name": "daily 4 of 7 not met",
+   "in": {
+    "tracker": {
+     "direction": "at_least",
+     "target": 3,
+     "period": "day",
+     "week_days": 5
+    },
+    "days": [
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     },
+     {
+      "total": 2,
+      "closed": true
+     },
+     {
+      "total": 2,
+      "closed": true
+     },
+     {
+      "total": 2,
+      "closed": true
+     }
+    ]
+   },
+   "out": false
+  },
+  {
+   "name": "weekly sum met",
+   "in": {
+    "tracker": {
+     "direction": "at_least",
+     "target": 10,
+     "period": "week",
+     "week_days": 0
+    },
+    "days": [
+     {
+      "total": 4,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": false
+     },
+     {
+      "total": 3,
+      "closed": true
+     }
+    ]
+   },
+   "out": true
+  },
+  {
+   "name": "weekly sum short",
+   "in": {
+    "tracker": {
+     "direction": "at_least",
+     "target": 10,
+     "period": "week",
+     "week_days": 0
+    },
+    "days": [
+     {
+      "total": 4,
+      "closed": true
+     },
+     {
+      "total": 3,
+      "closed": true
+     }
+    ]
+   },
+   "out": false
+  },
+  {
+   "name": "at_most weekly, no closed day",
+   "in": {
+    "tracker": {
+     "direction": "at_most",
+     "target": 10,
+     "period": "week",
+     "week_days": 0
+    },
+    "days": [
+     {
+      "total": 1,
+      "closed": false
+     },
+     {
+      "total": 2,
+      "closed": false
+     }
+    ]
+   },
+   "out": false
+  },
+  {
+   "name": "at_most weekly, one closed day",
+   "in": {
+    "tracker": {
+     "direction": "at_most",
+     "target": 10,
+     "period": "week",
+     "week_days": 0
+    },
+    "days": [
+     {
+      "total": 1,
+      "closed": true
+     },
+     {
+      "total": 2,
+      "closed": false
+     }
+    ]
+   },
+   "out": true
+  },
+  {
+   "name": "at_most weekly over",
+   "in": {
+    "tracker": {
+     "direction": "at_most",
+     "target": 10,
+     "period": "week",
+     "week_days": 0
+    },
+    "days": [
+     {
+      "total": 6,
+      "closed": true
+     },
+     {
+      "total": 5,
+      "closed": true
+     }
+    ]
+   },
+   "out": false
+  }
+ ],
+ "streak": [
+  {
+   "name": "no days",
+   "in": {
+    "days": [],
+    "today": "2026-11-05",
+    "rest": []
+   },
+   "out": {
+    "streak": 0,
+    "best": 0,
+    "shields": 0
+   }
+  },
+  {
+   "name": "three cleared",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-05",
+    "rest": []
+   },
+   "out": {
+    "streak": 3,
+    "best": 3,
+    "shields": 0
+   }
+  },
+  {
+   "name": "one miss keeps it",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-06",
+    "rest": []
+   },
+   "out": {
+    "streak": 3,
+    "best": 3,
+    "shields": 0
+   }
+  },
+  {
+   "name": "two misses end it",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-07",
+    "rest": []
+   },
+   "out": {
+    "streak": 0,
+    "best": 3,
+    "shields": 0
+   }
+  },
+  {
+   "name": "a shield covers two misses",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-06",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-07",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-08",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-11",
+    "rest": []
+   },
+   "out": {
+    "streak": 7,
+    "best": 7,
+    "shields": 0
+   }
+  },
+  {
+   "name": "a rest weekday is skipped",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-06",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-09",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-10",
+    "rest": [
+     5,
+     6
+    ]
+   },
+   "out": {
+    "streak": 6,
+    "best": 6,
+    "shields": 0
+   }
+  },
+  {
+   "name": "today is ignored",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-04",
+    "rest": []
+   },
+   "out": {
+    "streak": 2,
+    "best": 2,
+    "shields": 0
+   }
+  },
+  {
+   "name": "best remembers an old run",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-06",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-09",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-10",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-11",
+    "rest": []
+   },
+   "out": {
+    "streak": 2,
+    "best": 5,
+    "shields": 0
+   }
+  },
+  {
+   "name": "a shield is earned on the 7th",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-06",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-07",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-08",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-09",
+    "rest": []
+   },
+   "out": {
+    "streak": 7,
+    "best": 7,
+    "shields": 1
+   }
+  },
+  {
+   "name": "shields stop at two",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-06",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-07",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-08",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-09",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-10",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-11",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-12",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-13",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-14",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-15",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-16",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-17",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-18",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-19",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-20",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-21",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-22",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-23",
+    "rest": []
+   },
+   "out": {
+    "streak": 21,
+    "best": 21,
+    "shields": 2
+   }
+  }
+ ],
+ "armor": [
+  {
+   "name": "1",
+   "in": 1,
+   "out": "leather"
+  },
+  {
+   "name": "4",
+   "in": 4,
+   "out": "leather"
+  },
+  {
+   "name": "5",
+   "in": 5,
+   "out": "chain"
+  },
+  {
+   "name": "10",
+   "in": 10,
+   "out": "scale"
+  },
+  {
+   "name": "20",
+   "in": 20,
+   "out": "plate"
+  },
+  {
+   "name": "35",
+   "in": 35,
+   "out": "gilded"
+  },
+  {
+   "name": "99",
+   "in": 99,
+   "out": "gilded"
+  }
+ ],
+ "props": [
+  {
+   "name": "4",
+   "in": 4,
+   "out": []
+  },
+  {
+   "name": "5",
+   "in": 5,
+   "out": [
+    "banner"
+   ]
+  },
+  {
+   "name": "12",
+   "in": 12,
+   "out": [
+    "banner",
+    "woodpile"
+   ]
+  },
+  {
+   "name": "55",
+   "in": 55,
+   "out": [
+    "banner",
+    "woodpile",
+    "lantern",
+    "anvil",
+    "bookshelf",
+    "garden",
+    "well",
+    "stable",
+    "watchtower",
+    "fountain",
+    "banner II"
+   ]
+  }
+ ]
+}
