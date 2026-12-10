@@ -101,3 +101,12 @@ def test_a_negative_log_corrects_but_totals_never_go_below_zero(conn, uid):
     r = game.log_tracker(conn, uid, tid, -5, "2026-12-10")
     assert (r["day_total"], r["week_total"]) == (0, 0)
     assert conn.execute("SELECT SUM(amount) FROM tracker_logs").fetchone()[0] == -4
+
+
+def test_a_log_day_must_be_a_calendar_date(conn, uid):
+    tid = _water(conn, uid)
+    for bad in ("2026-W50-4", "2026-02-30", "20261210"):
+        with pytest.raises(game.GameError):
+            game.log_tracker(conn, uid, tid, 1, bad)
+    with pytest.raises(game.GameError):
+        game.today_for(conn, uid, "2026-W50-4")

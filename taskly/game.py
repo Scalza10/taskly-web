@@ -60,6 +60,16 @@ class GameSettings(BaseModel):
     rewards: list[Reward] = []
 
 
+def _check_day(day: str) -> str:
+    """Only a calendar date written 2026-12-10; ISO week dates and the like are refused."""
+    try:
+        if date.fromisoformat(day).isoformat() != day:
+            raise ValueError
+    except (ValueError, TypeError):
+        raise GameError("day must be a date like 2026-12-10") from None
+    return day
+
+
 def _new_id() -> str:
     return str(uuid.uuid4())
 
@@ -80,7 +90,7 @@ def profile(conn: sqlite3.Connection, user_id: int) -> dict:
 
 def today_for(conn: sqlite3.Connection, user_id: int, given: str | None) -> str:
     if given:
-        return given
+        return _check_day(given)
     zone = profile(conn, user_id)["time_zone"]
     try:
         tz = zoneinfo.ZoneInfo(zone) if zone else timezone.utc
@@ -279,12 +289,7 @@ def log_tracker(conn: sqlite3.Connection, user_id: int, tracker_id: str, amount:
         raise NotFound(f"No tracker {tracker_id!r}")
     if amount == 0 or not -100000 <= amount <= 100000:
         raise GameError("amount must be a non-zero number between -100000 and 100000")
-    try:
-        date.fromisoformat(day)
-        if len(day) != 10:
-            raise ValueError
-    except ValueError:
-        raise GameError("day must be a date like 2026-12-10") from None
+    _check_day(day)
     log_id = log_id or _new_id()
     existing = conn.execute("SELECT tracker_id FROM tracker_logs WHERE id = ?", (log_id,)).fetchone()
     if existing is not None and existing["tracker_id"] != tracker_id:
