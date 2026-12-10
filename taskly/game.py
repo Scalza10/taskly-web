@@ -355,6 +355,8 @@ def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remo
         raise GameError(f"{day} is closed; its quests can't change")
     removals = []
     for task_id in remove:
+        if not isinstance(task_id, str):
+            raise GameError("remove takes task ids")
         quest = conn.execute("SELECT * FROM day_quests WHERE day_id = ? AND task_id = ?", (drow["id"], task_id)).fetchone()
         if quest is None:
             raise NotFound(f"Task {task_id!r} is not planned on {day}")
@@ -370,6 +372,8 @@ def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remo
         if task is None:
             raise NotFound(f"No task {task_id!r}")
         area_ref = item.get("area_id")
+        if area_ref is not None and not isinstance(area_ref, str):
+            raise GameError("area_id must be text")
         area_id = find_area(conn, user_id, area_ref)["id"] if area_ref else None
         additions.append((task, area_id))
     with conn:
@@ -410,11 +414,13 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
     open_quests = [q for q in _quest_rows(conn, drow["id"]) if q["outcome"] is None]
     by_task: dict[str, dict] = {}
     for r in resolutions:
+        if not isinstance(r, dict) or not isinstance(r.get("task_id"), str):
+            raise GameError("each resolution needs a task_id and an outcome")
         outcome, task_id = r.get("outcome"), r.get("task_id")
         if outcome not in _RESOLUTIONS:
             raise GameError("outcome must be one of carry, reschedule, drop")
         if r.get("date") is not None:
-            _check_day(r["date"])
+            _check_day(r["date"] if isinstance(r["date"], str) else "")
         by_task[task_id] = r
     unnamed = [q["title"] for q in open_quests if q["task_id"] is not None and q["task_id"] not in by_task]
     if unnamed:
@@ -433,11 +439,13 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
                 nrow = _day_row_in(conn, user_id, next_day)
                 position = conn.execute("SELECT COALESCE(MAX(position) + 1, 0) FROM day_quests WHERE day_id = ?",
                                         (nrow["id"],)).fetchone()[0]
+                shut = nrow["closed_at"] is not None  # nothing can resolve it there: it lapses at once
                 conn.execute(
-                    """INSERT OR IGNORE INTO day_quests (day_id, task_id, area_id, title, kind, carried_from, position)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    """INSERT OR IGNORE INTO day_quests (day_id, task_id, area_id, title, kind, outcome, resolved_at, carried_from, position)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (nrow["id"], q["task_id"], q["area_id"], q["title"],
-                     "bonus" if nrow["cleared_at"] is not None else "quest", q["id"], position))
+                     "bonus" if nrow["cleared_at"] is not None else "quest", "lapsed" if shut else None,
+                     _stamp() if shut else None, q["id"], position))
         _settle_day(conn, drow["id"])
         conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = ?, summary = ? WHERE id = ?",
                      (closed_by, summary, drow["id"]))
