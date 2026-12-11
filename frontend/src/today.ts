@@ -1,5 +1,5 @@
-// The Today screen's tasks: from every list, what's starred (whatever its date: above all, as on a
-// list), what's overdue, what's due today and what's in progress, then what was finished today.
+// The Today screen's tasks: from every list, the day's open quests (questIds, in the day's order, whatever
+// their date or star), what's starred (whatever its date: above all, as on a list), what's overdue, what's due today and what's in progress, then what was finished today.
 // Placed by the chips' own rules (due.ts) on this device's date, so a time set in another zone
 // falls on the day it is here, and a time that has passed today is overdue, as its chip says.
 import type { Task, TaskList } from "./api";
@@ -7,11 +7,12 @@ import { dueOf, localDay } from "./due";
 import { sortTasks } from "./view";
 
 export type Entry = { task: Task; list: TaskList };
-export type Today = { starred: Entry[]; overdue: Entry[]; today: Entry[]; progress: Entry[]; done: Entry[] };
+export type Today = { quests: Entry[]; starred: Entry[]; overdue: Entry[]; today: Entry[]; progress: Entry[]; done: Entry[] };
 
-export function todayView(lists: TaskList[], now: Date): Today {
-  const found: Today = { starred: [], overdue: [], today: [], progress: [], done: [] };
+export function todayView(lists: TaskList[], now: Date, questIds: string[] = []): Today {
+  const found: Today = { quests: [], starred: [], overdue: [], today: [], progress: [], done: [] };
   const today = localDay(now);
+  const place = new Map(questIds.map((id, index) => [id, index]));
   for (const list of lists) {
     for (const task of list.tasks) {
       const entry = { task, list };
@@ -22,13 +23,15 @@ export function todayView(lists: TaskList[], now: Date): Today {
         continue;
       }
       const kind = dueOf(task, now)?.kind;
-      if (task.starred) found.starred.push(entry);
+      if (place.has(task.id)) found.quests.push(entry);
+      else if (task.starred) found.starred.push(entry);
       else if (kind === "overdue") found.overdue.push(entry);
       else if (kind === "today") found.today.push(entry);
       else if (task.status === "progress") found.progress.push(entry);
     }
   }
   return {
+    quests: found.quests.sort((a, b) => place.get(a.task.id)! - place.get(b.task.id)!),
     starred: sorted(found.starred),
     overdue: sorted(found.overdue),
     today: sorted(found.today),

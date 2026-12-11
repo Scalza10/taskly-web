@@ -105,3 +105,15 @@ test("ticked offline, a task shows in Done today at once, and a repeating one's 
   expect(ids(view.today)).toEqual(["plants-2"]); // every day: today's is next; the bins are next Monday
   expect(ids(view.overdue)).toEqual([]);
 });
+
+test("today's quests come first, in the day's order, whatever their date or star, and only there", () => {
+  const home = list("Home", [task("plain"), task("late", { due_date: "2026-10-18" }), task("star", { starred: true }), task("today", { due_date: "2026-10-19" })]);
+  const work = list("Work", [task("undated"), done("finished", "2026-10-19T13:00:00Z")]);
+  const view = todayView([home, work], now, ["undated", "star", "late", "finished", "elsewhere"]);
+  expect(ids(view.quests)).toEqual(["undated", "star", "late"]);
+  expect(view.quests[0].list.name).toBe("Work");
+  expect([...view.starred, ...view.overdue]).toEqual([]);
+  expect(ids(view.today)).toEqual(["today"]);
+  expect(ids(view.done)).toEqual(["finished"]);
+  expect(todayView([home], now).quests).toEqual([]);
+});

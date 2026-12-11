@@ -104,3 +104,49 @@ test("an undo made after midnight takes back the +1 on its own day", () => {
   const plus = new Date(2026, 11, 10, 23, 59, 58);
   expect(trackerLog("t1", -1, plus).body).toMatchObject({ amount: -1, day: "2026-12-10" });
 });
+
+const put = (id: string, day = "2026-12-10") => q(`/api/game/days/${day}/quests/${id}`, undefined, "PUT");
+const off = (id: string, day = "2026-12-10") => q(`/api/game/days/${day}/quests/${id}`, undefined, "DELETE");
+const titles = (g: Game) => g.day.quests.map((x) => x.title);
+
+test("a quest added offline shows at once, once, and follows its task", () => {
+  const out = applyGameQueue(game(), [put("x"), put("x")], view(task("x")));
+  expect(out.day.quests).toHaveLength(1);
+  expect(out.day.quests[0]).toMatchObject({ task_id: "x", title: "x", kind: "quest", outcome: null, status: "new", list_id: "L" });
+  expect(out.day.verdict).toBe("open");
+  expect(applyGameQueue(game(), [put("x")], view(task("x", { status: "done", done: true }))).day.cleared).toBe(true);
+});
+
+test("on a cleared day an added quest is a bonus and the day stays cleared", () => {
+  const g = game();
+  g.day.cleared = true; g.day.verdict = "cleared";
+  g.day.quests = [quest(1, "y", { outcome: "done", status: "done" })];
+  const out = applyGameQueue(g, [put("x")], view(task("x"), task("y", { status: "done", done: true })));
+  expect(out.day.quests[1].kind).toBe("bonus");
+  expect(out.day.verdict).toBe("cleared");
+});
+
+test("a quest taken off offline leaves the day; a done one stays, as on the server", () => {
+  const g = game();
+  g.day.quests = [quest(1, "x"), quest(2, "y", { outcome: "done", status: "done" })];
+  const out = applyGameQueue(g, [off("x"), off("y")], view(task("x"), task("y", { status: "done", done: true })));
+  expect(titles(out)).toEqual(["y"]);
+  expect(out.day.cleared).toBe(true);
+  expect(titles(applyGameQueue(g, [off("x"), put("x")], view(task("x"), task("y"))))).toEqual(["y", "x"]);
+});
+
+test("quest changes for another day, a closed day or an unknown task show nothing", () => {
+  expect(titles(applyGameQueue(game(), [put("x", "2026-12-09"), put("gone")], view(task("x"))))).toEqual([]);
+  const closed = game();
+  closed.day.closed = true; closed.day.quests = [quest(1, "y")];
+  expect(titles(applyGameQueue(closed, [put("x"), off("y")], view(task("x"), task("y"))))).toEqual(["y"]);
+});
+
+test("deleting a quest's task offline takes it off the day, unless it was finished first", () => {
+  const del = (id: string) => q(`/api/tasks/${id}`, undefined, "DELETE");
+  const g = game();
+  g.day.quests = [quest(1, "x"), quest(2, "y", { outcome: "done", status: "done" })];
+  expect(titles(applyGameQueue(g, [del("x")], view(task("y", { status: "done", done: true }))))).toEqual(["y"]);
+  const finished = applyGameQueue(g, [q("/api/tasks/x", { status: "done" }, "PATCH"), del("x")], view(task("y")));
+  expect(finished.day.quests[0]).toMatchObject({ title: "x", outcome: "done" });
+});

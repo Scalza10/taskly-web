@@ -1,5 +1,5 @@
 // The Quest as the screen shows it: the last game from the server with the unsent changes applied on top
-// (tracker +1s, encounter taps, quests and bosses that follow the tasks in the view). Pure: no network, no clock.
+// (tracker +1s, encounter taps, quests added and taken off, quests and bosses that follow the tasks in the view). Pure: no network, no clock.
 import type { Boss, Game, Snapshot, Task } from "./api";
 import { progress } from "./checklist";
 import { localDay } from "./due";
@@ -9,6 +9,8 @@ import type { Connection } from "./view";
 
 const TRACKERS = "/api/trackers/";
 const ENCOUNTERS = "/api/encounters/";
+const TASKS = "/api/tasks/";
+const QUEST = /^\/api\/game\/days\/([^/]+)\/quests\/([^/]+)$/; // questMarks.questChange
 
 type Encounter = Game["encounters"][number];
 type EncounterBody = { state?: Encounter["state"]; feedback?: Encounter["feedback"] };
@@ -33,8 +35,33 @@ export function applyGameQueue(game: Game, queue: QueuedChange[], view: Snapshot
   const week = isoWeek(game.today);
   const userClosed = out.day.closed && out.day.closed_by === "user";
 
+  const tasks = new Map<string, Task>();
+  for (const list of view.lists) for (const task of list.tasks) tasks.set(task.id, task);
+  const finished = new Set<string>(); // finished by a change earlier in the queue
+
   for (const change of queue) {
-    if (change.method === "POST" && change.path.startsWith(TRACKERS) && change.path.endsWith("/logs")) {
+    const planned = QUEST.exec(change.path);
+    if (planned) {
+      const [, day, id] = planned;
+      const index = out.day.quests.findIndex((x) => x.task_id === id);
+      const task = tasks.get(id);
+      if (day !== game.today || out.day.closed) continue;
+      if (change.method === "DELETE" && index >= 0 && out.day.quests[index].outcome === null) out.day.quests.splice(index, 1);
+      if (change.method === "PUT" && index < 0 && task) {
+        out.day.quests.push({
+          id: -1 - out.day.quests.length, task_id: id, title: task.title, area_id: null, kind: out.day.cleared ? "bonus" : "quest",
+          outcome: null, done_by: null, carried_from: null, status: task.status, list_id: task.list_id,
+        });
+      }
+    } else if (change.path.startsWith(TASKS)) {
+      const id = change.path.slice(TASKS.length);
+      const body = change.body as { status?: string; done?: boolean } | undefined;
+      if (change.method === "PATCH" && (body?.status === "done" || body?.done)) finished.add(id);
+      // As the server does: the open quest of a deleted task leaves the day.
+      if (change.method !== "DELETE" || out.day.closed) continue;
+      for (const x of out.day.quests) if (x.task_id === id && finished.has(id)) x.outcome ??= "done";
+      out.day.quests = out.day.quests.filter((x) => x.task_id !== id || x.outcome !== null);
+    } else if (change.method === "POST" && change.path.startsWith(TRACKERS) && change.path.endsWith("/logs")) {
       const tracker = out.trackers.find((t) => t.id === change.path.slice(TRACKERS.length, -"/logs".length));
       const body = change.body as { amount?: number; day?: string } | undefined;
       if (!tracker || !body || typeof body.amount !== "number" || typeof body.day !== "string") continue;
@@ -58,9 +85,6 @@ export function applyGameQueue(game: Game, queue: QueuedChange[], view: Snapshot
   for (const tracker of out.trackers) {
     if (queued.has(tracker.id)) tracker.day_hit = trackerDayHit(tracker.direction, tracker.target, tracker.today_total, userClosed);
   }
-
-  const tasks = new Map<string, Task>();
-  for (const list of view.lists) for (const task of list.tasks) tasks.set(task.id, task);
 
   for (const quest of out.day.quests) {
     const task = quest.task_id ? tasks.get(quest.task_id) : undefined;

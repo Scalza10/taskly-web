@@ -4,7 +4,7 @@ import { openDB, type DBSchema } from "idb";
 
 export type QueuedChange = {
   seq?: number; // set by the store; the order changes are sent in
-  method: "POST" | "PATCH" | "DELETE";
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   body?: unknown;
   queuedAt: string; // device time, ISO; only sorts tasks not yet on the server

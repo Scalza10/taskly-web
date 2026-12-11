@@ -6,13 +6,16 @@
 // a due date or notes shows them (the notes' first two lines; a repeating task's date with the repeat
 // mark; set them on the List screen), and one with a checklist its bar. A click on a card (its title,
 // or anywhere but its buttons and links) opens its checklist in a dialog, to tick, add and edit steps;
-// ticking moves the card: the first tick to In progress, the last to Done. Done ends with "Clear done".
+// ticking moves the card: the first tick to In progress, the last to Done. Today's quests and bosses are
+// marked by the due date, with the button that puts a card on the day (QuestChip.tsx). Done ends with "Clear done".
 import { ArrowLeft, ArrowRight, CalendarDays, Repeat, Star, Timer } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import type { Status, Task, TaskList } from "./api";
 import { Avatar, Empty } from "./Chrome";
 import { ClearDone } from "./ClearDone";
 import { dueOf } from "./due";
+import { QuestChip } from "./QuestChip";
+import type { QuestMarks } from "./questMarks";
 import { describeRule } from "./repeat";
 import { ChecklistDialog, ProgressBar } from "./TaskChecklist";
 import { NotesText } from "./TaskNotes";
@@ -20,9 +23,9 @@ import { STAGES, stage, statusChange } from "./stages";
 import type { Enqueue } from "./useLocal";
 import { useWide } from "./useWide";
 
-type Props = { list: TaskList; enqueue: Enqueue; onFocus: (taskId: string) => void };
+type Props = { list: TaskList; marks: QuestMarks; enqueue: Enqueue; onFocus: (taskId: string) => void };
 
-export function BoardScreen({ list, enqueue, onFocus }: Props) {
+export function BoardScreen({ list, marks, enqueue, onFocus }: Props) {
   const wide = useWide();
   const [dragging, setDragging] = useState<Task | null>(null);
   const [over, setOver] = useState<Status | null>(null);
@@ -95,13 +98,16 @@ export function BoardScreen({ list, enqueue, onFocus }: Props) {
                   </button>
                   {task.notes && <p className="card-notes"><NotesText text={task.notes} /></p>}
                   {task.checklist.length > 0 && <ProgressBar items={task.checklist} className="card-progress" />}
-                  {due && (
-                    <span className={`due due-${due.kind}`} title={task.repeat ? `${due.full} · ${describeRule(task.repeat)}` : due.full}>
-                      <CalendarDays aria-hidden="true" />
-                      {due.label}
-                      {task.repeat && <Repeat role="img" aria-label={describeRule(task.repeat)} />}
-                    </span>
-                  )}
+                  <div className="card-tags">
+                    {due && (
+                      <span className={`due due-${due.kind}`} title={task.repeat ? `${due.full} · ${describeRule(task.repeat)}` : due.full}>
+                        <CalendarDays aria-hidden="true" />
+                        {due.label}
+                        {task.repeat && <Repeat role="img" aria-label={describeRule(task.repeat)} />}
+                      </span>
+                    )}
+                    <QuestChip task={task} name={task.title} marks={marks} enqueue={enqueue} />
+                  </div>
                   <div className="card-foot">
                     {task.created_by && (
                       <span className="by">

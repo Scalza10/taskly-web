@@ -13,6 +13,7 @@ import { ListSettings } from "./ListSettings";
 import { isLoggedOut } from "./messages";
 import { NewList } from "./NewList";
 import { headline } from "./stages";
+import type { QuestMarks } from "./questMarks";
 import { StatusLine } from "./StatusLine";
 import { TaskItem } from "./TaskItem";
 import { useHeightVar } from "./useHeightVar";
@@ -26,6 +27,7 @@ type Props = {
   lists: TaskList[];
   current: TaskList | undefined;
   me: string;
+  marks: QuestMarks;
   local: Local;
   enqueue: Enqueue;
   found: string | null; // a task opened from search
@@ -34,7 +36,7 @@ type Props = {
   onSessionLost: () => void;
 };
 
-export function ListScreen({ lists, current, me, local, enqueue, found, onChoose, onFocus, onSessionLost }: Props) {
+export function ListScreen({ lists, current, me, marks, local, enqueue, found, onChoose, onFocus, onSessionLost }: Props) {
   const wide = useWide();
   const [panel, setPanel] = useState<Panel>("none");
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +126,7 @@ export function ListScreen({ lists, current, me, local, enqueue, found, onChoose
       {wide && panels}
       <h1 className="headline">{current ? headline(dueOnly ? due : current.tasks) : "No lists yet."}</h1>
       {current ? (
-        <Tasks key={current.id} list={current} shown={dueOnly ? due : current.tasks} dueOnly={dueOnly} now={now}
+        <Tasks key={current.id} list={current} shown={dueOnly ? due : current.tasks} dueOnly={dueOnly} now={now} marks={marks}
           enqueue={enqueue} wide={wide} found={found} onFocus={onFocus} />
       ) : (
         <Empty>Make one with “New list”.</Empty>
@@ -145,11 +147,11 @@ export function ListScreen({ lists, current, me, local, enqueue, found, onChoose
 // The add bar (AddTask.tsx), the tasks shown, then "Clear done". While only the tasks due today show,
 // a task added is due today unless another day is picked, so it doesn't vanish as it's added.
 type TasksProps = {
-  list: TaskList; shown: TaskList["tasks"]; dueOnly: boolean; now: Date;
+  list: TaskList; shown: TaskList["tasks"]; dueOnly: boolean; now: Date; marks: QuestMarks;
   enqueue: Enqueue; wide: boolean; found: string | null; onFocus: (taskId: string) => void;
 };
 
-function Tasks({ list, shown, dueOnly, now, enqueue, wide, found, onFocus }: TasksProps) {
+function Tasks({ list, shown, dueOnly, now, marks, enqueue, wide, found, onFocus }: TasksProps) {
   return (
     <>
       <AddTask listId={list.id} label="new task" placeholder={dueOnly ? "What needs doing today?" : "What needs doing?"}
@@ -157,7 +159,7 @@ function Tasks({ list, shown, dueOnly, now, enqueue, wide, found, onFocus }: Tas
       {shown.length > 0 ? (
         <>
           <ul className="tasks">
-            {shown.map((task) => <TaskItem key={task.id} task={task} now={now} enqueue={enqueue} onFocus={onFocus} found={task.id === found} />)}
+            {shown.map((task) => <TaskItem key={task.id} task={task} now={now} marks={marks} enqueue={enqueue} onFocus={onFocus} found={task.id === found} />)}
           </ul>
           {!dueOnly && <ClearDone list={list} enqueue={enqueue} />}
         </>

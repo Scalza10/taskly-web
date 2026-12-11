@@ -10,6 +10,7 @@ import { applyGameQueue } from "./gameView";
 import { Header, TabBar } from "./Header";
 import { ListScreen } from "./ListScreen";
 import { pickList, savedList, saveList } from "./pickList";
+import { questMarks } from "./questMarks";
 import { QuestScreen } from "./QuestScreen";
 import { savedScreen, saveScreen, type Screen } from "./screen";
 import { SearchScreen } from "./SearchScreen";
@@ -85,17 +86,20 @@ export function ListsPage({ username, notes, onLogout, onSessionLost }: Props) {
     );
   } else if (local?.stored) {
     const view = applyQueue(local.stored.data, local.queue);
+    const game = local.game && applyGameQueue(local.game.data, local.queue, view);
+    const marks = questMarks(game, new Date()); // today's quests and the bosses, marked on every screen
     const current = view.lists.find((list) => list.id === pickList(view.lists, selected));
     if (searching) {
       content = <SearchScreen lists={view.lists} onOpen={openFound} onClose={() => setSearching(false)} />;
     } else if (screen === "today") {
-      content = <TodayScreen lists={view.lists} local={local} enqueue={enqueue} onFocus={focusOn} />;
+      content = <TodayScreen lists={view.lists} marks={marks} local={local} enqueue={enqueue} onFocus={focusOn} />;
     } else if (screen === "list") {
       content = (
         <ListScreen
           lists={view.lists}
           current={current}
           me={view.me}
+          marks={marks}
           local={local}
           enqueue={enqueue}
           found={found}
@@ -106,7 +110,6 @@ export function ListsPage({ username, notes, onLogout, onSessionLost }: Props) {
       );
     } else if (screen === "quest") {
       // The game needs no list, so this comes before the "No lists yet" guard.
-      const game = local.game && applyGameQueue(local.game.data, local.queue, view);
       content = <QuestScreen game={game} lists={view.lists} local={local} enqueue={enqueue} />;
     } else if (!current) {
       content = (
@@ -115,7 +118,7 @@ export function ListsPage({ username, notes, onLogout, onSessionLost }: Props) {
         </div>
       );
     } else if (screen === "board") {
-      content = <BoardScreen key={current.id} list={current} enqueue={enqueue} onFocus={focusOn} />;
+      content = <BoardScreen key={current.id} list={current} marks={marks} enqueue={enqueue} onFocus={focusOn} />;
     } else {
       content = <FocusScreen tasks={current.tasks} timer={timer} act={act} />;
     }

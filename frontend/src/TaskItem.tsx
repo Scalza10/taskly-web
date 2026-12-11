@@ -8,22 +8,25 @@
 // how much of its checklist is ticked (a bar and 2/5; on an open task without one, just the icon) and
 // opens it (TaskChecklist.tsx). One editor opens at a time. On Today it names its list (listName), in its
 // labels too, as two lists can each have an "Eggs". A task opened from search scrolls into view
-// and lights up for a moment (found).
+// and lights up for a moment (found). Today's quests and bosses are marked, and the crossed swords make
+// an open task one of today's quests or take it off (QuestChip.tsx).
 import { CalendarDays, CalendarPlus, Check, ListChecks, NotebookPen, NotebookText, Repeat, Star, Timer, X } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { Task } from "./api";
 import { deviceZone, dueInput, dueOf, localDay, type DueInput } from "./due";
 import { DuePicker } from "./DuePicker";
+import { QuestChip } from "./QuestChip";
+import type { QuestMarks } from "./questMarks";
 import { describeRule } from "./repeat";
 import { NotesEditor, NotesText } from "./TaskNotes";
 import { ChecklistEditor, ProgressBar } from "./TaskChecklist";
 import { stage, statusChange } from "./stages";
 import type { Enqueue } from "./useLocal";
 
-type Props = { task: Task; now: Date; enqueue: Enqueue; onFocus: (taskId: string) => void; found?: boolean; listName?: string };
+type Props = { task: Task; now: Date; marks: QuestMarks; enqueue: Enqueue; onFocus: (taskId: string) => void; found?: boolean; listName?: string };
 type Panel = "due" | "notes" | "checklist" | null;
 
-export function TaskItem({ task, now, enqueue, onFocus, found = false, listName }: Props) {
+export function TaskItem({ task, now, marks, enqueue, onFocus, found = false, listName }: Props) {
   const [editing, setEditing] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const cancelled = useRef(false);
@@ -147,6 +150,7 @@ export function TaskItem({ task, now, enqueue, onFocus, found = false, listName 
               {steps > 0 && <ProgressBar items={task.checklist} />}
             </button>
           )}
+          <QuestChip task={task} name={name} marks={marks} enqueue={enqueue} />
           {listName && <span className="list-tag">{listName}</span>}
           {by && <small className="by">{by}</small>}
         </span>
