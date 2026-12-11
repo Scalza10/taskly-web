@@ -345,12 +345,28 @@ copy, so the tab opens offline. XP and levels are the server's: they update at t
 Closing the day stays in the chat with Claude. The first time the page is online
 with no game time zone set, it sends the device's.
 
-The knight sits by a campfire, drawn with three.js from simple shapes (no model files, nothing
-fetched). He is on the road (idle), rests at the fire once the day is closed or the debrief time
-has passed, and raises his sword once for each cleared day or defeated boss (this device
-remembers which it has shown). His armour and the camp's props follow your level. three.js loads
-only when you open the tab. With reduced motion set in your system the scene is one still frame,
-and if WebGL isn't available a plain drawing takes its place.
+The knight sits by a fire at his night camp, drawn with three.js from simple shapes (no model
+files, nothing fetched). The camp grows every 5 levels, and what came before stays:
+
+| Level | Chapter | New |
+|---|---|---|
+| 1 | On the road | Sword, shield, bedroll, sack |
+| 5 | Made camp | A tent |
+| 10 | Squire | Helm, chest plate, a pot over the fire |
+| 15 | Knight-errant | His banner |
+| 20 | Champion | A red cape, a treasure chest |
+| 25 | Outrider | A horse |
+| 30 | Oathkeeper | An oath stone with glowing runes |
+| 35 | Gilded Captain | Golden armour, a war drum |
+| 40 | Forgemaster | A forge |
+| 45 | Castellan | His keep on the hill |
+| 50 | Dragonslayer | The dragon's skull |
+
+The fire burns low after a broken streak and roars in a streak of 7 days or more, from level 20 on,
+and on a day a boss fell. When the day's last quest is done he pumps his fist; when a boss falls he
+stands and raises his sword. Each plays once (this device remembers which it has shown), with the XP
+it paid. three.js loads only when you open the tab. With reduced motion set in your system the scene
+is one still frame, and if WebGL isn't available a plain drawing takes its place.
 
 ## Layout
 
@@ -401,7 +417,8 @@ frontend/
     QuestScreen.tsx, DayPanel.tsx, BossCard.tsx, TrackerRow.tsx, Encounters.tsx, CharacterSheet.tsx, questText.ts   the Quest screen and its parts, and its words
     questMarks.ts, QuestChip.tsx   which tasks are today's quests or bosses, and their tags and button on Today, the List and the Board
     gameView.ts, gameRules.ts, game.cases.json   the Quest on the device: the game with the unsent changes applied, and the rules worked out as the server does (the cases are the server's test cases too)
-    KnightScene.tsx, knightWorld.ts, knightPose.ts   the knight: the component (lazy load, reduced motion, SVG fallback), the three.js scene (the only importer of three) and his pose
+    KnightScene.tsx, celebrations.ts   the knight's camp: the component (lazy load, reduced motion, SVG fallback) and what he celebrates
+    knightWorld.ts, campScene.ts, campKnight.ts, campKit.ts   its three.js scene (the only importers of three)
     pickList.ts, screen.ts   which list and which screen are open
     messages.ts   the text shown for API errors
   public/       the icon (icon.svg) and the PNGs made from it (`npm --prefix frontend run icons`)
