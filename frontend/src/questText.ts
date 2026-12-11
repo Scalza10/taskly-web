@@ -45,7 +45,12 @@ export function trackerSoFar(tracker: Tracker): string {
     : `${amount(tracker.today_total, tracker.unit)} today`;
 }
 
-// From debrief_at ("20:00") on, by the device's clock: "at most" trackers are reported in the debrief then.
+// "minutes", "how many": what a form asks for an amount of.
+export function howMuch(unit: Tracker["unit"]): string {
+  return unit === "count" || unit === "yesno" ? "how many" : `how many ${unit}`;
+}
+
+// From debrief_at ("20:00") on, by the device's clock: "at most" trackers are reported when the day closes then.
 export function afterDebrief(now: Date, debriefAt: string): boolean {
   const clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   return clock >= debriefAt;

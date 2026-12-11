@@ -181,7 +181,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <p class="lede">What the server keeps in its one SQLite file, how the tables point at each other, and what a phone keeps of it.</p>
   <dl class="facts">
     <div><dt>File</dt><dd><code>/data/taskly.db</code> (<code>~/taskly/data</code> on the VM)</dd></div>
-    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 13</code></dd></div>
+    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 14</code></dd></div>
     <div><dt>Journal</dt><dd><code>journal_mode = WAL</code></dd></div>
     <div><dt>Foreign keys</dt><dd><code>ON</code>, set on every connection</dd></div>
     <div><dt>Times</dt><dd><code>2026-09-28T12:00:00Z</code>: UTC text, set by SQLite</dd></div>
@@ -205,7 +205,8 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
         <button type="button" data-version="10" aria-pressed="false">10 · stars</button>
         <button type="button" data-version="11" aria-pressed="false">11 · checklists</button>
         <button type="button" data-version="12" aria-pressed="false">12 · quests</button>
-        <button type="button" data-version="13" aria-pressed="true">13 · planned days</button>
+        <button type="button" data-version="13" aria-pressed="false">13 · planned days</button>
+        <button type="button" data-version="14" aria-pressed="true">14 · own side quests</button>
       </div>
     </div>
     <p class="version-note" id="version-note"></p>
@@ -390,7 +391,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
 // The schema as data. The page and docs/data-model.svg are both drawn from it.
 // since/until: the schema versions (PRAGMA user_version) a table, column or reference exists in.
 const MODEL = {
-  version: 13,
+  version: 14,
   // From schema 4 the OAuth tables need a band below the others, and from schema 12 the Quest tables another.
   canvas: { width: 1160, height: 700, tall: { since: 4, height: 1210 }, taller: { since: 12, height: 2600 } },
   versions: {
@@ -406,7 +407,8 @@ const MODEL = {
     10: { text: "Tasks can be starred: `tasks.starred`, 0 or 1, shared by the list. Open starred tasks sort above all others. Existing tasks aren't starred." },
     11: { text: "Tasks can have a checklist: `tasks.checklist`, a JSON array of steps or NULL. Ticking a step moves the task along the board. Existing tasks have none." },
     12: { text: "The Quest layer: a daily-quest game over the tasks. `game_profiles`, `areas`, `days`, `day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger`. Deleting a task keeps its quests and bosses (`task_id` becomes NULL), and XP is only ever added to the ledger. Nothing existing changed." },
-    13: { text: "The current schema. `days.planned_at`: when a day was first planned. Finishing a task clears a day only once it has been planned, so a quest carried to tomorrow and finished early doesn't clear tomorrow before its plan. Existing days have none." },
+    13: { text: "`days.planned_at`: when a day was first planned. Finishing a task clears a day only once it has been planned, so a quest carried to tomorrow and finished early doesn't clear tomorrow before its plan. Existing days have none." },
+    14: { text: "The current schema. `encounters.url` may be empty: a side quest the person writes on the page needs no link. SQLite can't change a CHECK, so the table was made again with its rows; its columns are the same." },
   },
   tables: [
     {
@@ -725,14 +727,14 @@ const MODEL = {
     {
       id: "encounters", since: 12, x: 824, y: 1890,
       short: "small offered outings, as links",
-      about: "Up to 2 a day: a web link the agent offers for a few minutes. Only a title and a link are kept, never text from the person's private notes. Finishing one earns XP once.",
+      about: "Up to 2 a day, for a few minutes each (side quests, on the page): a web link the agent offers, or the person's own, with or without a link. From an agent only a title and a link are kept, never text from the person's private notes. Finishing one earns XP once.",
       columns: [
         { name: "id", sql: "TEXT PRIMARY KEY", note: "A UUID made by the server." },
         { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
         { name: "day", sql: "TEXT NOT NULL CHECK (date(day) IS day)" },
         { name: "area_id", sql: "TEXT REFERENCES areas(id)" },
         { name: "title", sql: "TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200)" },
-        { name: "url", sql: "TEXT NOT NULL CHECK (url GLOB 'http://*' OR url GLOB 'https://*')" },
+        { name: "url", sql: "TEXT NOT NULL CHECK (url = '' OR url GLOB 'http://*' OR url GLOB 'https://*')", note: "'' (since schema 14): no link, only for the person's own; an agent's always has one." },
         { name: "kind", sql: "TEXT NOT NULL CHECK (kind IN ('advance', 'explore'))" },
         { name: "minutes", sql: "INTEGER NOT NULL DEFAULT 20 CHECK (minutes BETWEEN 1 AND 30)" },
         { name: "why", sql: "TEXT CHECK (why IS NULL OR why <> '')" },
@@ -742,7 +744,7 @@ const MODEL = {
         { name: "updated_at", sql: "TEXT NOT NULL DEFAULT now" },
       ],
       indexes: [{ name: "encounters_user_day", on: "user_id, day" }],
-      code: "`game.py` (`offer_encounters`, `update_encounter`); the `offer_encounters` and `update_encounter` tools",
+      code: "`game.py` (`offer_encounters`, `update_encounter`); `POST` and `PATCH /api/encounters`; the `offer_encounters` and `update_encounter` tools",
     },
     {
       id: "xp_ledger", since: 12, x: 64, y: 1490,

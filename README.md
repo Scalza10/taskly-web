@@ -76,10 +76,16 @@ each test gets its own database, so your local data is untouched) and
 | `PATCH /api/tasks/{id}` | Any of `{"title", "status", "done", "due_date", "notes", "repeat", "starred", "checklist", "check"}`, and with `due_date` its `"due_time"` and `"due_zone"`; finishing a repeating task, `"next_id"` and `"finished_on"` | The task. `status` is `"new"`, `"progress"` or `"done"` (anything else: 422). `done: true` is status done; `done: false` reopens a done task as new and leaves one in progress alone. `status` wins if both are sent. Finishing records you as `done_by`; any other status clears it. `due_date` replaces the due date as a whole: its time too, so a `due_date` without `due_time` has no time, and `due_date: null` removes it; left out, it all stays. `due_time` and `due_zone` come together, only with `due_date` (422 otherwise). `notes` replaces the notes; `null` or `""` removes them; left out, they stay. `repeat` replaces the rule (it needs a due date, else 422), `null` or `""` stops it, and removing the due date does too; a `due_date` alone moves a rule taken from the old date (every week on its weekday) with it. Finishing a repeating task makes the next one, which takes the rule over; `next_id` is its id (made by the page; another task's: 409, and nothing changes) and `finished_on` the day it was finished there; left out, a new id and today in the task's zone, else UTC's. `starred` is `true` or `false`; `null` or left out, it stays. `checklist` replaces the steps (`null` or `[]` removes them; left out, they stay) and never moves the status. `check: {"id", "done"}` ticks or unticks one step (404 if it's gone, and nothing changes) and moves the task as the board would, unless `status` or `done` is sent too: the first tick on a new task starts it, the last one finishes it (with `next_id` and `finished_on` for a repeating one), and unticking a finished task's complete checklist reopens it (in progress, or new if nothing is ticked) |
 | `DELETE /api/tasks/{id}` | | 204 |
 | `GET /api/game?today=2026-12-10` | | The Quest for that day, `today` being the device's date (left out: today in the game's time zone, else UTC's): `{"today", "time_zone", "daily_quest_count", "settings", "hero", "areas", "compound", "streak", "day", "waiting", "bosses", "trophies", "trackers", "encounters", "feedback", "rewards", "recent_days", "knight"}`. It first settles the game up to that day: open days before its yesterday close, and what they left undecided lapses. A `today` that isn't a date, or is more than a day ahead of UTC's date: 422, and nothing changes |
-| `PUT` or `DELETE /api/game/days/{day}/quests/{task_id}` | | Makes a task on your lists one of that day's quests, or takes it off (the task stays). Answers with the day. A resend changes nothing; a closed day, or taking off a done quest, is 422 |
+| `PUT` or `DELETE /api/game/days/{day}/quests/{task_id}` | | Makes a task on your lists one of that day's quests, or takes it off (the task stays). Answers with the day. A resend changes nothing; a closed day, or taking off a done quest, is 422. `PUT` takes an optional `{"area_id": "<uuid>"}`, the area it counts for (`null`: none; left out, a quest already there keeps its own); once the day is cleared or closed the areas stay |
+| `POST /api/game/days/{day}/close` | `{"resolutions": [{"task_id", "outcome", "date"}], "trackers": [{"tracker_id", "amount"}], "summary"}`, each optional | Closes the day, and answers with it and its `xp_today`. Every quest still open needs a resolution: `"carry"` (tomorrow), `"reschedule"` with a `date`, which also moves the task's due date, or `"drop"`; else 422 names them. A day closed before only takes a new `summary`. A day that hasn't come: 422 |
+| `POST /api/areas`, `PATCH /api/areas/{id}` | `{"name", "emoji", "tone"}`; `PATCH` any of them and `"archived"` | 201 (200) and the area. A name in use: 409; a removed (archived) area's name brings it back with its XP. Archiving one with an active boss: 409 |
+| `POST /api/trackers`, `PATCH /api/trackers/{id}` | `{"name", "unit", "direction", "target", "period", "week_days", "area_id"}`; `PATCH` any of them and `"archived"` | 201 (200) and the tracker, as `set_tracker` makes it. A name in use: 409; a removed one's brings it back with its logs. In a `PATCH`, `area_id: null` takes the area away |
+| `POST /api/bosses` | `{"area_id", "today"}` with `"task_id"`, or `"title"` and `"list_id"` for a new task, and `"steps": [{"id": "<uuid>", "text": "..."}]` | 201 and the boss. `steps` go to a task that has no checklist. A refusal (the area has a boss, no steps, a repeating or finished task) is 422 and leaves nothing behind |
+| `DELETE /api/bosses/{task_id}` | | The boss, retired. Its task stays. No active boss of yours on that task: 404 |
+| `POST /api/encounters` | `{"title", "day"}`, optionally `"url"`, `"kind"`, `"minutes"` (1 to 30, else 20), `"why"`, `"area_id"` | 201 and your own side quest. Its link is optional, but must be `http(s)`; the daily limit (`encounters_per_day`, at most 2) counts these too: 422 over it |
 | `POST /api/trackers/{id}/logs` | `{"id": "<uuid>", "amount": 2, "day": "2026-12-10"}` | 201 and `{"created": true, "day_total", "week_total", "xp"}` (`xp` is 15 when the log meets the tracker's week, else 0). The `id` is made by the page, so the same `id` again on the same tracker logs nothing twice: 200 and `"created": false`; on another tracker: 409. `amount` is a whole number from -100000 to 100000, not 0 (a negative one corrects; totals never go below 0). Not your tracker, or none: 404. Anything else wrong: 422. An archived tracker still takes logs. The page queues it offline: from its first deploy it only gains optional fields |
 | `PATCH /api/encounters/{id}` | Any of `{"state", "feedback"}` | The encounter `{"id", "day", "area_id", "title", "url", "kind", "minutes", "why", "state", "feedback", "xp"}`. `state` is `"taken"`, `"done"` or `"skipped"`: done earns 5 XP once (`xp` is 5 that time, else 0), and a skipped or expired one can still be done; a move back (done to taken) is 422. `feedback` is `1` (up) or `-1` (down); `null` clears it; left out, each stays. Not your encounter, or none: 404. The page queues it offline: from its first deploy it only gains optional fields |
-| `PATCH /api/game/settings` | Any of `{"time_zone", "daily_quest_count", "settings", "claim_reward", "today"}` | `{"time_zone", "daily_quest_count", "settings"}`, with every setting's default filled in. `time_zone` is an IANA zone; `daily_quest_count` 1 to 10; `settings` is merged into the stored ones (`nudges`, `quiet_hours`, `season`, `rest_days`, `encounters_per_day`, `debrief_at`, `rewards`). `claim_reward` (a reward's id or text) marks an unlocked reward claimed on `today`, the device's date (left out: the game's today), not in the same request as new `rewards`. Anything the rules refuse (an unknown setting, a locked reward, a `today` more than a day ahead): 422, and nothing changes |
+| `PATCH /api/game/settings` | Any of `{"time_zone", "daily_quest_count", "settings", "rewards", "claim_reward", "today"}` | `{"time_zone", "daily_quest_count", "settings"}`, with every setting's default filled in. `time_zone` is an IANA zone; `daily_quest_count` 1 to 10; `settings` is merged into the stored ones (`nudges`, `quiet_hours`, `season`, `rest_days`, `encounters_per_day`, `debrief_at`, `rewards`). `rewards`, `[{"level", "text", "area"}]`, replaces them all, and one with the same text and level as before keeps its claim. `claim_reward` (a reward's id or text) marks an unlocked reward claimed on `today`, the device's date (left out: the game's today), not in the same request as new `rewards`. Anything the rules refuse (an unknown setting, a locked reward, a `today` more than a day ahead): 422, and nothing changes |
 
 Every `/api` endpoint except login needs the session cookie (401 otherwise).
 Writes from another site (an `Origin` header that isn't this site) get 403.
@@ -273,12 +279,13 @@ no change: `reverse_proxy taskly:8000` already passes `/mcp`, `/oauth/` and `/.w
 
 ## Quest (a daily-quest game over your tasks)
 
-The Quest turns the tasks into a small game that Claude runs with you. Each day you pick a few
+The Quest turns the tasks into a small game, which you play on the page alone (the Quest tab, below) or
+with Claude running it with you. Each day you pick a few
 tasks as that day's quests. Finishing the tasks clears the day, which earns XP: the hero levels
 up, and so do the areas of your life (Health, Work...) that the quests count for. A tracker
 counts a habit (pages read, minutes moved) against a weekly target, a boss is a task with a
-checklist whose steps are its health, and encounters are small web links Claude offers for a few
-minutes. XP is only ever added, so a level never drops, and a cleared day stays cleared.
+checklist whose steps are its health, and encounters ("side quests" on the page) are small
+optional things for a few minutes, web links Claude offers or your own. XP is only ever added, so a level never drops, and a cleared day stays cleared.
 
 **The daily loop**, in a chat with Claude:
 
@@ -314,7 +321,7 @@ The Quest tools (they join the lists' tools above; the same sign-in, and they wo
 
 "Today" is the day in your game time zone (`update_game_settings`); `get_game`, `plan_day`, `close_day`, `log_tracker`, `offer_encounters`, `start_boss` and `update_game_settings` also take
 `today`, your date, as the task tools do (one more than a day ahead of UTC's date is refused, so a wrong clock or year can't close your real days); `plan_day` and `close_day` also take `day`. The tables are `game_profiles`, `areas`, `days`,
-`day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12; schema 13 adds `days.planned_at`).
+`day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12; schema 13 adds `days.planned_at`, and 14 lets an encounter of your own have no link).
 
 In an app that shows MCP Apps (Claude, and Duet on a phone), `get_game`, `plan_day` and `close_day`
 come with a card: the knight at his campfire, the level and the day's verdict, the day's quests and
@@ -328,10 +335,25 @@ The page's fifth tab shows the same game without a chat. It needs no list, so it
 have made one. It shows the knight, today's quests (tick one and the task is finished, as
 anywhere) with the day's verdict in words (cleared, in progress or rested, never a count of
 what's left), your bosses with their health (a boss's unticked checklist steps; ticking a step is
-a hit), your trackers with a +1 button (and a 5-second Undo), today's encounters (take, done,
-a thumbs up or down; their links open only if they are `http` or `https`) and the character sheet
-(levels, the Compound number, streak and shields, trophies and rewards). Claiming a reward
-needs a connection; everything else is queued.
+a hit), your trackers with a +1 button, or a field for the amount (and a 5-second Undo), today's side
+quests (take, done, skip, a thumbs up or down; their links open only if they are `http` or `https`) and
+the character sheet (levels, the Compound number, streak and shields, trophies and rewards).
+
+**Playing without an AI.** Everything can be made and changed on the tab, so all it takes is a Taskly account:
+
+1. **Start here** offers the usual areas (Work, Body, Mind...) the first time; later, Change next to Areas.
+2. **Add quest** takes a new one (it becomes a task on the list you pick) or one of your open tasks. The
+   menu under a quest picks the area it counts for, until the day clears.
+3. **New** next to Bosses or Trackers makes one; Retire and the pencil change them. **Add** next to Side
+   quests writes your own.
+4. **Close the day** in the evening: each open quest goes to tomorrow, to another day or is dropped, limits
+   like phone time are filled in, and you can leave a line about the day. A closed day can't be reopened;
+   one you don't close closes itself two days later.
+5. The sliders next to Character set the quests and side quests a day, the closing time and days off;
+   rewards are under it.
+
+Adding quests, their areas, ticks, tracker amounts and side quest taps are queued offline; the rest (making
+and changing areas, bosses, trackers, side quests, rewards and settings, and closing the day) needs a connection.
 
 Quests and bosses are ordinary tasks, so the other tabs show them too: Today opens with a "Today's
 quests" section, and Today, the List and the Board mark them Quest or Boss. The crossed swords on an
@@ -342,7 +364,7 @@ Offline, those changes, tracker +1s and encounter taps are queued like task chan
 (`/api/game/days/{day}/quests/{task_id}`, `POST /api/trackers/{id}/logs` and `PATCH /api/encounters/{id}`) and shown at once; quests and boss health follow the tasks in
 the page's copy. The page keeps the last game it downloaded (after each sync) next to the lists'
 copy, so the tab opens offline. XP and levels are the server's: they update at the next sync.
-Closing the day stays in the chat with Claude. The first time the page is online
+The first time the page is online
 with no game time zone set, it sends the device's.
 
 The knight sits by a fire at his night camp, drawn with three.js from simple shapes (no model
@@ -415,6 +437,8 @@ frontend/
     stages.ts     a task's stage (status): labels, the Board's buttons and drops, the List's and Today's headlines
     Chrome.tsx, style.css, useWide.ts   shared pieces (wordmark, avatar, blobs), the "Organic" look (Archivo, bundled locally), desktop vs phone at 900px
     QuestScreen.tsx, DayPanel.tsx, BossCard.tsx, TrackerRow.tsx, Encounters.tsx, CharacterSheet.tsx, questText.ts   the Quest screen and its parts, and its words
+    AddQuest.tsx, CloseDay.tsx, BossForm.tsx, TrackerForm.tsx, AreasEditor.tsx, EncounterForm.tsx, RewardsEditor.tsx, GameSettingsForm.tsx   its forms, so the game needs no agent
+    questEdit.ts, QuestFields.tsx, useGameCall.ts   what the forms work out, the fields they share, and their calls to the server
     questMarks.ts, QuestChip.tsx   which tasks are today's quests or bosses, and their tags and button on Today, the List and the Board
     gameView.ts, gameRules.ts, game.cases.json   the Quest on the device: the game with the unsent changes applied, and the rules worked out as the server does (the cases are the server's test cases too)
     KnightScene.tsx, celebrations.ts   the knight's camp: the component (lazy load, reduced motion, SVG fallback) and what he celebrates
@@ -435,7 +459,7 @@ docs/
 One SQLite file: `/data/taskly.db` in the container, which is
 `~/taskly/data/taskly.db` on the VM. Deploys back it up and apply new migrations to it, but never replace it.
 
-![The tables in taskly.db at schema 13: users, sessions, lists, list_members and tasks, for AI agents oauth_clients, oauth_codes, oauth_grants and oauth_tokens, and for the Quest game_profiles, areas, days, day_quests, bosses, trackers, tracker_logs, encounters and xp_ledger, and the columns that point from one to another](docs/data-model.svg)
+![The tables in taskly.db at schema 14: users, sessions, lists, list_members and tasks, for AI agents oauth_clients, oauth_codes, oauth_grants and oauth_tokens, and for the Quest game_profiles, areas, days, day_quests, bosses, trackers, tracker_logs, encounters and xp_ledger, and the columns that point from one to another](docs/data-model.svg)
 
 [`docs/data-model.html`](docs/data-model.html) is the same diagram, interactive (open it
 from a clone in a browser): select a table, column or line for its rules and the code that

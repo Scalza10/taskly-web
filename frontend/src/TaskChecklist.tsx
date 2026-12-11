@@ -135,7 +135,10 @@ export function ChecklistEditor({ task, title, enqueue, onClose }: Props) {
 
 // A new task's steps, in the add bar's section (AddTask.tsx): nothing is sent until the task is added,
 // so no ticks; × removes a step, the field adds one (Enter adds and stays, for typing several in a row).
-export function DraftSteps({ steps, onChange }: { steps: DraftStep[]; onChange: (steps: DraftStep[]) => void }) {
+// Also a new boss's (BossForm.tsx). focus: whether the field takes the focus as it opens.
+type DraftProps = { steps: DraftStep[]; onChange: (steps: DraftStep[]) => void; label?: string; focus?: boolean };
+
+export function DraftSteps({ steps, onChange, label = "checklist of the new task", focus = true }: DraftProps) {
   const [adding, setAdding] = useState("");
 
   function add(event: FormEvent) {
@@ -147,7 +150,7 @@ export function DraftSteps({ steps, onChange }: { steps: DraftStep[]; onChange: 
   }
 
   return (
-    <div className="checklist-editor" role="group" aria-label="checklist of the new task">
+    <div className="checklist-editor" role="group" aria-label={label}>
       {steps.length > 0 && (
         <ul className="checklist-items">
           {steps.map((step) => (
@@ -165,7 +168,7 @@ export function DraftSteps({ steps, onChange }: { steps: DraftStep[]; onChange: 
       {steps.length < CHECKLIST_MAX && (
         <form className="step-add" onSubmit={add}>
           <input aria-label="new step" placeholder={steps.length ? "Add a step…" : "First step…"} value={adding}
-                 onChange={(e) => setAdding(e.target.value)} maxLength={ITEM_MAX} autoFocus />
+                 onChange={(e) => setAdding(e.target.value)} maxLength={ITEM_MAX} autoFocus={focus} />
           <button type="submit" className="primary" disabled={!adding.trim()}>Add step</button>
         </form>
       )}

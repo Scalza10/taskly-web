@@ -813,7 +813,6 @@ button.clear-done { align-self: flex-start; }
 .progress.xp .progress-fill { background: var(--quest-gold); }
 .progress.hp .progress-count, .progress.xp .progress-count { color: var(--muted); font-size: 12px; }
 .boss-card .action, .encounter-actions .action, .reward .action { margin-left: 0; }
-.boss-card .action { align-self: flex-start; }
 
 /* Trackers: what's logged so far and the goal; +1, with Undo for a few seconds after. */
 .trackers, .rewards { display: flex; flex-direction: column; }
@@ -868,6 +867,60 @@ a.encounter-title svg { vertical-align: -1px; }
 .reward-level { font-size: 12px; color: var(--muted); }
 .reward.unlocked .reward-level { font-weight: 600; color: var(--quest-gold); }
 .reward-note { flex-basis: 100%; font-size: 12px; }
+
+/* The Quest's forms (QuestFields.tsx): labelled fields, short ones side by side, in the card they change. */
+.quest-form { display: flex; flex: 1; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--track); border-radius: 18px; }
+.fields { display: flex; flex-wrap: wrap; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field-label { font-size: 12px; font-weight: 500; color: var(--muted); }
+.quest-form input, .quest-form textarea, .tracker-log input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--track);
+  border-radius: 999px;
+  background: var(--ground);
+  color: var(--text);
+  font-size: 14px;
+}
+.quest-form textarea { height: auto; padding: 10px 14px; border-radius: 16px; line-height: 1.4; resize: vertical; }
+.quest-form input::placeholder, .quest-form textarea::placeholder { color: var(--muted); }
+.fields input { width: 110px; }
+.fields input[type="time"], .fate input[type="date"] { width: auto; }
+.quest-form .select, .area-pick .select { margin-right: 0; }
+.quest-form .select select { height: 40px; padding: 0 34px 0 14px; background: var(--ground); font-size: 14px; font-weight: 500; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.form-actions .action, .quest-card-head .action, .quest-row > .action { margin-left: 0; }
+.action:disabled:hover { border-color: var(--outline); background: none; }
+.action.due-now { border-color: var(--quest-gold); color: var(--quest-gold); font-weight: 600; }
+.ask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 13px; }
+.ask .text, .sheet-part .text { padding: 6px 8px; font-size: 13px; }
+.choices { display: flex; flex-direction: column; gap: 4px; }
+.choice, .picked { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 14px; border-radius: 14px; background: var(--ground); text-align: left; }
+.choice:hover { background: var(--tint); }
+.choice .list-tag { background: var(--raised); }
+.choice-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.area-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.area-edit input { flex: 1 1 120px; width: auto; height: 40px; padding: 0 14px; font-size: 14px; }
+.area-edit input.emoji { flex: 0 0 56px; width: 56px; padding: 0; text-align: center; }
+.fates { display: flex; flex-direction: column; gap: 12px; }
+.fate { display: flex; flex-direction: column; gap: 6px; }
+.fate-title { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.fate-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.toggle { height: 34px; padding: 0 14px; border: 1px solid var(--outline); border-radius: 999px; font-size: 13px; font-weight: 500; }
+.toggle:hover { border-color: var(--tint-line); }
+.toggle[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.fate input[type="date"] { height: 34px; font-size: 13px; }
+.tracker-log { display: flex; align-items: center; gap: 4px; }
+.tracker-log input { width: 64px; height: 36px; padding: 0 10px; text-align: center; }
+.tracker-log .plus-one { padding: 8px 11px; }
+.sheet-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sheet-part .quest-subhead { margin: 0; }
+/* An open quest's area, picked on its row: a select the size of a tag. */
+.area-pick .select select { max-width: 170px; padding: 3px 24px 3px 10px; border: 0; background: var(--ground); color: var(--soft); font-size: 12px; font-weight: 600; }
+.area-pick .select svg { right: 8px; width: 12px; height: 12px; }
 
 /* ---------- Desktop ---------- */
 

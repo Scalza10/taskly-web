@@ -47,3 +47,10 @@ test("questChange adds with PUT and takes off with DELETE, on the day given", ()
   expect(questChange("2026-12-10", "t1", true)).toEqual({ method: "PUT", path: "/api/game/days/2026-12-10/quests/t1" });
   expect(questChange("2026-12-10", "t1", false)).toEqual({ method: "DELETE", path: "/api/game/days/2026-12-10/quests/t1" });
 });
+
+test("a quest's area goes in the change only when it's given", () => {
+  expect(questChange("2026-12-10", "t", true)).toEqual({ method: "PUT", path: "/api/game/days/2026-12-10/quests/t" });
+  expect(questChange("2026-12-10", "t", true, null)).toMatchObject({ method: "PUT", body: { area_id: null } });
+  expect(questChange("2026-12-10", "t", true, "a")).toMatchObject({ body: { area_id: "a" } });
+  expect(questChange("2026-12-10", "t", false, "a")).toEqual({ method: "DELETE", path: "/api/game/days/2026-12-10/quests/t" });
+});

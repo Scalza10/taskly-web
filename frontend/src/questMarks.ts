@@ -23,6 +23,9 @@ export function questMarks(game: Game | undefined, now: Date): QuestMarks {
   return marks;
 }
 
-export function questChange(day: string, taskId: string, planned: boolean): TaskChange {
-  return { method: planned ? "PUT" : "DELETE", path: `/api/game/days/${day}/quests/${taskId}` };
+// area: the area it counts for (null: none); left out, a quest already there keeps its own.
+export function questChange(day: string, taskId: string, planned: boolean, area?: string | null): TaskChange {
+  const path = `/api/game/days/${day}/quests/${taskId}`;
+  if (!planned) return { method: "DELETE", path };
+  return area === undefined ? { method: "PUT", path } : { method: "PUT", path, body: { area_id: area } };
 }

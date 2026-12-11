@@ -167,3 +167,17 @@ test("deleting a quest's task offline takes it off the day, unless it was finish
   const finished = applyGameQueue(g, [q("/api/tasks/x", { status: "done" }, "PATCH"), del("x")], view(task("y")));
   expect(finished.day.quests[0]).toMatchObject({ title: "x", outcome: "done" });
 });
+
+test("a queued quest shows its area, and one there changes it unless the day has cleared", () => {
+  const path = "/api/game/days/2026-12-10/quests/x";
+  const areas = (g: Game, ...bodies: (object | undefined)[]) =>
+    applyGameQueue(g, bodies.map((body) => q(path, body, "PUT")), view(task("x"))).day.quests.map((x) => x.area_id);
+  expect(areas(game(), { area_id: "a" })).toEqual(["a"]);
+  expect(areas(game(), undefined)).toEqual([null]);
+  expect(areas(game(), { area_id: "a" }, undefined)).toEqual(["a"]);
+  expect(areas(game(), { area_id: "a" }, { area_id: null })).toEqual([null]);
+  const cleared = game();
+  cleared.day.cleared = true;
+  cleared.day.quests = [quest(1, "x", { area_id: "b" })];
+  expect(areas(cleared, { area_id: "a" })).toEqual(["b"]);
+});

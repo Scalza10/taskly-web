@@ -48,9 +48,12 @@ export function applyGameQueue(game: Game, queue: QueuedChange[], view: Snapshot
       if (day !== game.today || out.day.closed) continue;
       out.day.planned = true; // the server counts both as planning the day
       if (change.method === "DELETE" && index >= 0 && out.day.quests[index].outcome === null) out.day.quests.splice(index, 1);
+      const area = (change.body as { area_id?: string | null } | undefined)?.area_id;
+      // As on the server: a day already cleared has paid its areas, so they stay.
+      if (change.method === "PUT" && index >= 0 && area !== undefined && !out.day.cleared) out.day.quests[index].area_id = area;
       if (change.method === "PUT" && index < 0 && task) {
         out.day.quests.push({
-          id: -1 - out.day.quests.length, task_id: id, title: task.title, area_id: null, kind: out.day.cleared ? "bonus" : "quest",
+          id: -1 - out.day.quests.length, task_id: id, title: task.title, area_id: area ?? null, kind: out.day.cleared ? "bonus" : "quest",
           outcome: null, done_by: null, carried_from: null, status: task.status, list_id: task.list_id,
         });
       }
