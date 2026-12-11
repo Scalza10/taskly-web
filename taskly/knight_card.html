@@ -25,15 +25,29 @@
   .boss .skull { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--hp); }
   .hp { flex: none; align-self: center; width: 64px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
   .hp i { display: block; height: 100%; background: var(--hp); }
+  /* A wide frame: the words beside the knight, not under him. Duet on a desktop folds a card at about 250px
+     behind "Show more", and three quests and a boss must show above that. */
+  @media (min-width: 540px) {
+    main { display: flex; align-items: flex-start; gap: 10px; max-width: 800px; padding: 8px; }
+    .scene { flex: none; width: 38%; height: 204px; aspect-ratio: auto; }
+    #flat { object-fit: cover; object-position: 70% 50%; } /* the knight and the fire, not the empty left */
+    .words { flex: 1; min-width: 0; }
+    #cap { margin-top: 4px; }
+    ul { margin-top: 2px; }
+    li { padding: 5px 0; font-size: 14px; line-height: 18px; }
+    .mark, .boss .skull { margin-top: 0; }
+  }
   /* A host that fixes the height: in a short one the words matter more than the scene, and the rest scrolls. */
-  @media (max-height: 300px) { :root[data-fixed] .scene { display: none; } }
+  @media (max-height: 300px) and (max-width: 539px) { :root[data-fixed] .scene { display: none; } }
 </style></head>
 <body><main>
 <div class="scene" id="scene"><canvas id="flat" width="720" height="360" role="img" aria-label="Your knight at camp"></canvas><canvas id="deep" role="img" aria-label="Your knight at camp" hidden></canvas></div>
+<div class="words">
 <p id="cap">Waiting for your knight...</p>
 <p id="note" hidden></p>
 <ul id="quests" aria-label="Quests" hidden></ul>
 <ul id="bosses" aria-label="Bosses" hidden></ul>
+</div>
 </main>
 <script>
 (function () {
