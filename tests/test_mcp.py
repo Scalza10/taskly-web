@@ -716,3 +716,22 @@ def test_a_refused_claim_changes_no_settings(client, token):
     assert after["settings"].get("nudges") != "eager" and after["time_zone"] != "America/New_York"
     again = call(client, token, "update_game_settings", rewards=[{"level": 9, "text": "old"}])
     assert again["settings"]["rewards"][0]["id"] == old_id
+
+
+def test_the_knight_app_is_offered_and_self_contained(client, token):
+    uri = "ui://taskly/knight.html"
+    listed = rpc(client, token, "resources/list")["resources"]
+    assert uri in [r["uri"] for r in listed]
+    content = rpc(client, token, "resources/read", {"uri": uri})["contents"][0]
+    assert content["mimeType"] == "text/html;profile=mcp-app"
+    html = content["text"]
+    assert "ui/initialize" in html and "ui/notifications/tool-result" in html
+    import re
+    assert not re.findall(r'(?:src|href)\s*=\s*["\']?\s*(?:https?:)?//', html, re.I)
+    assert "http://" not in html and "https://" not in html
+    csp = content["_meta"]["ui"]["csp"]
+    assert not any(csp.get(key) for key in ("connectDomains", "resourceDomains", "frameDomains", "baseUriDomains"))
+    tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list")["tools"]}
+    assert tools["get_game"]["_meta"]["ui"]["resourceUri"] == uri
+    assert tools["get_game"]["_meta"]["ui/resourceUri"] == uri
+    assert "_meta" not in tools["plan_day"] or "ui" not in tools["plan_day"]["_meta"]

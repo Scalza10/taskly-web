@@ -29,7 +29,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import auth, db, game, lists, oauth, oauth_routes, snapshot, tasks
+from . import auth, db, game, lists, mcp_app, oauth, oauth_routes, snapshot, tasks
 from .routes import (CHECKLIST_MAX, DueDate, DueRepeat, DueTime, DueZone, ItemText, ListName, Notes, Repeat, Title,
                      calendar_day, due_problem)
 from .settings import Settings
@@ -500,7 +500,12 @@ def build(settings: Settings) -> MCPServer:
             lists.delete_list(conn, list_id)
         return {"deleted": {"id": view["id"], "name": view["name"], "members": view["members"], "tasks": count}}
 
-    @server.tool(annotations=READ)
+    @server.resource(mcp_app.KNIGHT_URI, name="knight", title="Your knight", mime_type=mcp_app.KNIGHT_MIME,
+                     meta=mcp_app.KNIGHT_META)
+    def knight_view() -> str:
+        return mcp_app.KNIGHT_HTML
+
+    @server.tool(annotations=READ, meta=mcp_app.GAME_TOOL_META)
     def get_game(today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None) -> dict:
         """The user's Quest today: hero level and XP, the streak, today's quests and their verdict, areas,
         trackers, active bosses, encounters and rewards. Call it first, then plan_day."""
