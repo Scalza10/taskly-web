@@ -52,7 +52,7 @@ export type GameDay = {
 };
 export type WaitingQuest = { id: number; task_id: string; title: string; area_id: string | null; day: string };
 export type Boss = {
-  id: string; title: string; area_id: string; status: "active" | "defeated" | "retired";
+  id: string; task_id?: string | null; title: string; area_id: string; status: "active" | "defeated" | "retired";
   hp: number; max_hp: number; started_on: string; ended_at: string | null;
 };
 export type Tracker = {

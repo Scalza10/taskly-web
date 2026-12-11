@@ -636,7 +636,7 @@ def boss_view(conn: sqlite3.Connection, boss) -> dict:
             hp, max_hp = _unticked(task["checklist"])
         else:
             max_hp = hp = boss["steps"] or 0
-    return {"id": boss["id"], "title": boss["title"], "area_id": boss["area_id"], "status": boss["status"],
+    return {"id": boss["id"], "task_id": boss["task_id"], "title": boss["title"], "area_id": boss["area_id"], "status": boss["status"],
             "hp": hp, "max_hp": max_hp, "started_on": boss["started_on"], "ended_at": boss["ended_at"]}
 
 

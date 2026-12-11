@@ -373,6 +373,14 @@ test("changes to tasks or lists that are gone are skipped", () => {
   expect(view).toEqual(snapshot);
 });
 
+test("applyQueue ignores tracker and encounter changes", () => {
+  const view = applyQueue(snapshot, [
+    { method: "POST", path: "/api/trackers/t1/logs", body: { id: "l1", amount: 1, day: "2026-09-28" }, queuedAt: at },
+    { method: "PATCH", path: "/api/encounters/e1", body: { state: "done" }, queuedAt: at },
+  ]);
+  expect(view).toEqual(snapshot);
+});
+
 test("the snapshot itself is never changed", () => {
   const before = JSON.stringify(snapshot);
   applyQueue(snapshot, [{ method: "DELETE", path: "/api/tasks/bread", queuedAt: at }]);
