@@ -266,6 +266,49 @@ outside service, and the same accounts, passwords and login throttle as the page
 tokens are stored hashed (`oauth_*` tables, see [The database](#the-database)). Caddy needs
 no change: `reverse_proxy taskly:8000` already passes `/mcp`, `/oauth/` and `/.well-known/`.
 
+## Quest (a daily-quest game over your tasks)
+
+The Quest turns the tasks into a small game that Claude runs with you. Each day you pick a few
+tasks as that day's quests. Finishing the tasks clears the day, which earns XP: the hero levels
+up, and so do the areas of your life (Health, Work...) that the quests count for. A tracker
+counts a habit (pages read, minutes moved) against a weekly target, a boss is a task with a
+checklist whose steps are its health, and encounters are small web links Claude offers for a few
+minutes. XP is only ever added, so a level never drops, and a cleared day stays cleared.
+
+**The daily loop**, in a chat with Claude:
+
+1. `get_game` shows the hero, the streak, today's quests, areas, trackers, bosses and encounters.
+2. `plan_day` chooses today's quests (Claude aims for your daily count, 3 by default): existing tasks or new ones.
+3. During the day, finishing a quest's task on the page or through any tool marks the quest done;
+   when every quest is done the day clears (+10 XP to the hero, +5 to each area among them).
+   `log_tracker` adds to a tracker, and `offer_encounters` and `update_encounter` handle the
+   day's encounters (at most 2).
+4. `close_day` ends the day: each quest still open is carried, rescheduled or dropped. A day left
+   open is closed for you when it is older than yesterday, and what it left undecided lapses.
+
+The other amounts: a boss gives `min(100, 20 + 5 × steps)` XP, a tracker's week met gives 15 and an
+encounter done gives 5. A level costs 30 XP, plus 15 more each level. Shields (one per 7 cleared days
+in a run, at most 2) cover a missed day. All the numbers are in `taskly/game_rules.py`.
+
+The Quest tools (they join the lists' tools above; the same sign-in, and they work as you):
+
+| Tool | Does |
+|---|---|
+| `get_game` | Your Quest today: hero level and XP, streak, today's quests and their verdict, areas, trackers, active bosses, encounters and rewards. Call it first |
+| `plan_day` | Adds quests to a day (existing tasks by `task_id`, or new ones with a `title` and a `list`, each with an optional `area`) and removes some. A closed day can't change |
+| `close_day` | Closes the day: `resolutions` say what happens to each open quest (`carry`, `reschedule` with a `date`, or `drop`); optional `summary` and tracker `trackers` amounts. Closing a closed day only updates its summary |
+| `log_tracker` | Adds an amount to a tracker for today; an `id` makes a retry log nothing twice. Answers with the day's and week's totals and any XP |
+| `offer_encounters` | Offers up to 2 encounters a day, each a title and a web link (`kind` `advance` or `explore`, 1 to 30 `minutes`). Nothing from your private notes is stored |
+| `update_encounter` | Moves an encounter to `taken`, `done` (earns XP once) or `skipped`, and records `feedback` (`up`, `down`, or `""` to clear) |
+| `start_boss` | Makes a task with a checklist an area's boss (one active per area; `steps` gives a checklist to a task that has none); `retire: true` retires it instead |
+| `set_area` | Makes or changes an area (`emoji`, `tone`, `new_name`, `archived`) |
+| `set_tracker` | Makes or changes a tracker (`unit`, `direction` `at_least` or `at_most`, `target`, `period` `day` or `week`, `week_days`, `area`, `archived`) |
+| `update_game_settings` | Changes the time zone, quests a day, nudges, quiet hours, season, rest days, encounters a day, debrief time and rewards, or claims an unlocked reward. Claude calls it only after you approved |
+
+"Today" is the day in your game time zone (`update_game_settings`); any of these tools also takes
+`today`, your date, as the task tools do. The tables are `game_profiles`, `areas`, `days`,
+`day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12).
+
 ## Layout
 
 ```
@@ -287,6 +330,8 @@ taskly/
   tasks.py      tasks: the queries
   repeats.py    repeating tasks: the rules (a part of RRULE) and the next one's due date
   checklist.py  checklists: how ticking a step moves the task (the same cases as the page's checklist.ts)
+  game_rules.py the Quest's rules, pure: levels, XP amounts, streaks, tracker weeks (cases in frontend/src/game.cases.json, shared with the page's gameRules.ts)
+  game.py       the Quest: profiles, areas, trackers, days and quests, bosses, encounters, XP, and the whole game's state
   snapshot.py   what a user can see (GET /api/sync)
   admin.py      python -m taskly.admin: create and manage accounts
   backup.py     python -m taskly.backup: copy the database to data/backups/
@@ -325,11 +370,11 @@ docs/
 One SQLite file: `/data/taskly.db` in the container, which is
 `~/taskly/data/taskly.db` on the VM. Deploys back it up and apply new migrations to it, but never replace it.
 
-![The tables in taskly.db at schema 11: users, sessions, lists, list_members and tasks, and for AI agents oauth_clients, oauth_codes, oauth_grants and oauth_tokens, and the columns that point from one to another](docs/data-model.svg)
+![The tables in taskly.db at schema 12: users, sessions, lists, list_members and tasks, for AI agents oauth_clients, oauth_codes, oauth_grants and oauth_tokens, and for the Quest game_profiles, areas, days, day_quests, bosses, trackers, tracker_logs, encounters and xp_ledger, and the columns that point from one to another](docs/data-model.svg)
 
 [`docs/data-model.html`](docs/data-model.html) is the same diagram, interactive (open it
 from a clone in a browser): select a table, column or line for its rules and the code that
-uses it, step through schema versions 1 to 11, and see what `/api/sync` sends and what the
+uses it, step through schema versions 1 to 12, and see what `/api/sync` sends and what the
 phone keeps in IndexedDB.
 
 **Changing the schema:** append an SQL string to `MIGRATIONS` in `db.py`, for

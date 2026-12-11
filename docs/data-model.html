@@ -181,7 +181,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <p class="lede">What the server keeps in its one SQLite file, how the tables point at each other, and what a phone keeps of it.</p>
   <dl class="facts">
     <div><dt>File</dt><dd><code>/data/taskly.db</code> (<code>~/taskly/data</code> on the VM)</dd></div>
-    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 11</code></dd></div>
+    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 12</code></dd></div>
     <div><dt>Journal</dt><dd><code>journal_mode = WAL</code></dd></div>
     <div><dt>Foreign keys</dt><dd><code>ON</code>, set on every connection</dd></div>
     <div><dt>Times</dt><dd><code>2026-09-28T12:00:00Z</code>: UTC text, set by SQLite</dd></div>
@@ -203,7 +203,8 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
         <button type="button" data-version="8" aria-pressed="false">8 · notes</button>
         <button type="button" data-version="9" aria-pressed="false">9 · repeats</button>
         <button type="button" data-version="10" aria-pressed="false">10 · stars</button>
-        <button type="button" data-version="11" aria-pressed="true">11 · checklists</button>
+        <button type="button" data-version="11" aria-pressed="false">11 · checklists</button>
+        <button type="button" data-version="12" aria-pressed="true">12 · quests</button>
       </div>
     </div>
     <p class="version-note" id="version-note"></p>
@@ -381,16 +382,16 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <textarea id="svg-out" readonly hidden aria-label="The diagram as SVG"></textarea>
 </section>
 
-<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 11, November 2026.</footer>
+<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 12, December 2026.</footer>
 </main>
 
 <script id="model">
 // The schema as data. The page and docs/data-model.svg are both drawn from it.
 // since/until: the schema versions (PRAGMA user_version) a table, column or reference exists in.
 const MODEL = {
-  version: 11,
-  // From schema 4 the OAuth tables need a band below the others.
-  canvas: { width: 1160, height: 700, tall: { since: 4, height: 1210 } },
+  version: 12,
+  // From schema 4 the OAuth tables need a band below the others, and from schema 12 the Quest tables another.
+  canvas: { width: 1160, height: 700, tall: { since: 4, height: 1210 }, taller: { since: 12, height: 2600 } },
   versions: {
     1: { text: "The first schema: one shared list in `todos`, no accounts (Caddy's password guarded the site)." },
     2: { text: "Accounts (phase 1b) add `users` and `sessions`. `todos` gains `created_by` and `done_by`, empty for todos made before." },
@@ -402,7 +403,8 @@ const MODEL = {
     8: { text: "Tasks can have notes: `tasks.notes`, plain text (links, details) or NULL. Existing tasks have none." },
     9: { text: "Tasks with a due date can repeat: `tasks.repeat`, a rule like `FREQ=WEEKLY;BYDAY=MO` or NULL. Finishing one makes the next. Existing tasks don't repeat." },
     10: { text: "Tasks can be starred: `tasks.starred`, 0 or 1, shared by the list. Open starred tasks sort above all others. Existing tasks aren't starred." },
-    11: { text: "Tasks can have a checklist, the current schema: `tasks.checklist`, a JSON array of steps or NULL. Ticking a step moves the task along the board. Existing tasks have none." },
+    11: { text: "Tasks can have a checklist: `tasks.checklist`, a JSON array of steps or NULL. Ticking a step moves the task along the board. Existing tasks have none." },
+    12: { text: "The Quest layer, the current schema: a daily-quest game over the tasks. `game_profiles`, `areas`, `days`, `day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger`. Deleting a task keeps its quests and bosses (`task_id` becomes NULL), and XP is only ever added to the ledger. Nothing existing changed." },
   },
   tables: [
     {
@@ -587,6 +589,174 @@ const MODEL = {
       ],
       code: "`oauth.py`, `/oauth/authorize` and `/oauth/token` in `oauth_routes.py`",
     },
+    {
+      id: "game_profiles", since: 12, x: 64, y: 1260,
+      short: "a person's Quest settings",
+      about: "One row per person who plays the Quest (the Quest layer, `taskly/game.py`), made the first time the game reads or writes their settings. Every Quest table below belongs to a user (`user_id` → `users`, deleted with the account's row, which never happens).",
+      columns: [
+        { name: "user_id", sql: "INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE" },
+        { name: "time_zone", sql: "TEXT CHECK (time_zone IS NULL OR time_zone <> '')", note: "The person's IANA zone. It decides what \"today\" is (`game.today_for`); NULL means UTC." },
+        { name: "daily_quest_count", sql: "INTEGER NOT NULL DEFAULT 3 CHECK (daily_quest_count BETWEEN 1 AND 10)", note: "How many quests a day the agent plans." },
+        { name: "settings", sql: "TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings) AND json_type(settings) = 'object')", note: "A JSON object checked by `game.GameSettings`: nudges, quiet hours, season, rest days, encounters per day, debrief time and rewards. Holds no text from anyone's private notes." },
+        { name: "created_at", sql: "TEXT NOT NULL DEFAULT now" },
+        { name: "updated_at", sql: "TEXT NOT NULL DEFAULT now" },
+      ],
+      code: "`game.py` (`profile`, `update_profile`); the `update_game_settings` tool",
+    },
+    {
+      id: "areas", since: 12, x: 444, y: 1260,
+      short: "parts of life: Health, Work...",
+      about: "An area of the person's life. Quests, bosses, trackers, encounters and XP can count toward one, and each area has its own level.",
+      columns: [
+        { name: "id", sql: "TEXT PRIMARY KEY", note: "A UUID made by the server." },
+        { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
+        { name: "name", sql: "TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40)", note: "Unique per person, ignoring case." },
+        { name: "emoji", sql: "TEXT NOT NULL DEFAULT '' CHECK (length(emoji) <= 16)" },
+        { name: "tone", sql: "TEXT CHECK (tone IS NULL OR tone <> '')", note: "How the person wants the area spoken about, for the agent. NULL: none." },
+        { name: "position", sql: "INTEGER NOT NULL DEFAULT 0" },
+        { name: "archived_at", sql: "TEXT", note: "Set when the area is archived; its XP and history stay." },
+        { name: "created_at", sql: "TEXT NOT NULL DEFAULT now" },
+      ],
+      indexes: [{ name: "areas_user_name", on: "user_id, name NOCASE, unique" }],
+      code: "`game.py` (`set_area`, `find_area`); the `set_area` tool",
+    },
+    {
+      id: "days", since: 12, x: 444, y: 1560,
+      short: "one row per planned day",
+      about: "A day the person planned quests for. It is open until the person closes it (`closed_by` `user`) or it is auto-closed (`auto`) when it is older than yesterday. A cleared day stays cleared.",
+      columns: [
+        { name: "id", sql: "INTEGER PRIMARY KEY AUTOINCREMENT" },
+        { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
+        { name: "day", sql: "TEXT NOT NULL CHECK (date(day) IS day)", note: "A calendar day in the person's zone, `2026-12-10`. Unique per person." },
+        { name: "cleared_at", sql: "TEXT", note: "Set once, when every quest of the day is done. Never reset: a cleared day is never un-cleared." },
+        { name: "closed_at", sql: "TEXT" },
+        { name: "closed_by", sql: "TEXT CHECK (closed_by IS NULL OR closed_by IN ('user', 'auto'))", note: "Set exactly when `closed_at` is. Tracker weeks count only days closed by the user." },
+        { name: "summary", sql: "TEXT CHECK (summary IS NULL OR (summary <> '' AND closed_at IS NOT NULL))", note: "A line about the day, written when it is closed." },
+      ],
+      rules: [
+        "`settle` closes every open day before yesterday as `auto`: its undecided quests become `lapsed`.",
+      ],
+      code: "`game.py` (`plan`, `close_day`, `settle`); the `plan_day` and `close_day` tools",
+    },
+    {
+      id: "day_quests", since: 12, x: 444, y: 1820,
+      short: "a day's quests, each a task",
+      about: "A quest: a task chosen for a day, or a bonus one. Finishing the task marks its open quest done (`game.task_finished`, inside `tasks.update_task`'s transaction).",
+      columns: [
+        { name: "id", sql: "INTEGER PRIMARY KEY AUTOINCREMENT" },
+        { name: "day_id", sql: "INTEGER NOT NULL REFERENCES days(id) ON DELETE CASCADE" },
+        { name: "task_id", sql: "TEXT REFERENCES tasks(id) ON DELETE SET NULL", note: "The task. Deleting it keeps the quest (and its title) with NULL here. A task is at most once on a day." },
+        { name: "area_id", sql: "TEXT REFERENCES areas(id)", note: "The area the quest counts for; NULL: none." },
+        { name: "title", sql: "TEXT NOT NULL", note: "Copied from the task when the quest is made." },
+        { name: "kind", sql: "TEXT NOT NULL DEFAULT 'quest' CHECK (kind IN ('quest', 'bonus'))", note: "Bonus quests never decide whether the day is cleared." },
+        { name: "outcome", sql: "TEXT CHECK (outcome IS NULL OR outcome IN ('done', 'carried', 'rescheduled', 'dropped', 'lapsed'))", note: "NULL: still open." },
+        { name: "done_by", sql: "INTEGER REFERENCES users(id)", note: "Who finished the task, when the outcome is `done`." },
+        { name: "resolved_at", sql: "TEXT", note: "Set exactly when `outcome` is." },
+        { name: "carried_from", sql: "INTEGER REFERENCES day_quests(id) ON DELETE SET NULL", note: "The quest of an earlier day this one was carried over from." },
+        { name: "position", sql: "INTEGER NOT NULL DEFAULT 0" },
+      ],
+      indexes: [{ name: "day_quests_day_id", on: "day_id" }, { name: "day_quests_task_id", on: "task_id" }, { name: "day_quests_once", on: "day_id, task_id, unique" }],
+      code: "`game.py` (`plan`, `close_day`, `task_finished`)",
+    },
+    {
+      id: "bosses", since: 12, x: 444, y: 2200,
+      short: "a task with a checklist, as an enemy",
+      about: "A task made into an area's boss: its checklist steps are its health. Finishing the task defeats it and pays XP by its step count.",
+      columns: [
+        { name: "id", sql: "TEXT PRIMARY KEY", note: "A UUID made by the server." },
+        { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
+        { name: "area_id", sql: "TEXT NOT NULL REFERENCES areas(id)" },
+        { name: "task_id", sql: "TEXT REFERENCES tasks(id) ON DELETE SET NULL", note: "Deleting the task leaves NULL here; the next `settle` retires the boss." },
+        { name: "title", sql: "TEXT NOT NULL" },
+        { name: "status", sql: "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'defeated', 'retired'))" },
+        { name: "steps", sql: "INTEGER CHECK (steps IS NULL OR steps >= 0)", note: "The checklist's length when it was defeated, which sets the XP (`min(100, 20 + 5 * steps)`)." },
+        { name: "started_on", sql: "TEXT NOT NULL CHECK (date(started_on) IS started_on)" },
+        { name: "ended_at", sql: "TEXT", note: "Set exactly when the boss is no longer active." },
+      ],
+      indexes: [{ name: "bosses_one_active", on: "user_id, area_id, active only, unique" }, { name: "bosses_task_id", on: "task_id" }],
+      rules: [
+        "An area has at most one active boss. A repeating or finished task can't be one, and it needs a checklist.",
+      ],
+      code: "`game.py` (`start_boss`, `retire_boss`, `_defeat_boss`); the `start_boss` tool",
+    },
+    {
+      id: "trackers", since: 12, x: 824, y: 1260,
+      short: "habit counters with a target",
+      about: "A habit the person counts: pages read, minutes moved, a yes or no. Meeting its target for a week earns XP once.",
+      columns: [
+        { name: "id", sql: "TEXT PRIMARY KEY", note: "A UUID made by the server." },
+        { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
+        { name: "area_id", sql: "TEXT REFERENCES areas(id)", note: "The area its XP counts for; NULL: the hero only." },
+        { name: "name", sql: "TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60)", note: "Unique per person, ignoring case." },
+        { name: "unit", sql: "TEXT NOT NULL CHECK (unit IN ('count', 'minutes', 'reps', 'pages', 'yesno'))" },
+        { name: "direction", sql: "TEXT NOT NULL CHECK (direction IN ('at_least', 'at_most'))", note: "Reach the target, or stay under it. An `at_most` period is judged only on days the person closed, and only from the day the tracker was made." },
+        { name: "target", sql: "INTEGER NOT NULL CHECK (target BETWEEN 1 AND 100000)" },
+        { name: "period", sql: "TEXT NOT NULL CHECK (period IN ('day', 'week'))" },
+        { name: "week_days", sql: "INTEGER CHECK (((period = 'day') = (week_days IS NOT NULL)) AND (week_days IS NULL OR week_days BETWEEN 1 AND 7))", note: "With a daily target: on how many days of the week it must be met. NULL for a weekly one." },
+        { name: "position", sql: "INTEGER NOT NULL DEFAULT 0" },
+        { name: "archived_at", sql: "TEXT" },
+        { name: "created_at", sql: "TEXT NOT NULL DEFAULT now" },
+      ],
+      indexes: [{ name: "trackers_user_name", on: "user_id, name NOCASE, unique" }],
+      rules: [
+        "A `yesno` tracker is always target 1, at least.",
+      ],
+      code: "`game.py` (`set_tracker`, `_settle_tracker_week`); the `set_tracker` tool",
+    },
+    {
+      id: "tracker_logs", since: 12, x: 824, y: 1660,
+      short: "amounts added to a tracker",
+      about: "One row per amount logged: positive to add, negative to correct. A day's total is the sum of its rows, never below 0.",
+      columns: [
+        { name: "id", sql: "TEXT PRIMARY KEY", note: "Made by the page or the agent, so a retry of the same log changes nothing." },
+        { name: "tracker_id", sql: "TEXT NOT NULL REFERENCES trackers(id) ON DELETE CASCADE" },
+        { name: "day", sql: "TEXT NOT NULL CHECK (date(day) IS day)" },
+        { name: "amount", sql: "INTEGER NOT NULL CHECK (amount <> 0 AND amount BETWEEN -100000 AND 100000)" },
+        { name: "created_at", sql: "TEXT NOT NULL DEFAULT now" },
+      ],
+      indexes: [{ name: "tracker_logs_tracker_day", on: "tracker_id, day" }],
+      code: "`game.py` (`log_tracker`); the `log_tracker` tool",
+    },
+    {
+      id: "encounters", since: 12, x: 824, y: 1890,
+      short: "small offered outings, as links",
+      about: "Up to 2 a day: a web link the agent offers for a few minutes. Only a title and a link are kept, never text from the person's private notes. Finishing one earns XP once.",
+      columns: [
+        { name: "id", sql: "TEXT PRIMARY KEY", note: "A UUID made by the server." },
+        { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
+        { name: "day", sql: "TEXT NOT NULL CHECK (date(day) IS day)" },
+        { name: "area_id", sql: "TEXT REFERENCES areas(id)" },
+        { name: "title", sql: "TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200)" },
+        { name: "url", sql: "TEXT NOT NULL CHECK (url GLOB 'http://*' OR url GLOB 'https://*')" },
+        { name: "kind", sql: "TEXT NOT NULL CHECK (kind IN ('advance', 'explore'))" },
+        { name: "minutes", sql: "INTEGER NOT NULL DEFAULT 20 CHECK (minutes BETWEEN 1 AND 30)" },
+        { name: "why", sql: "TEXT CHECK (why IS NULL OR why <> '')" },
+        { name: "state", sql: "TEXT NOT NULL DEFAULT 'offered' CHECK (state IN ('offered', 'taken', 'done', 'skipped', 'expired'))", note: "`settle` expires the offered and taken ones of earlier days." },
+        { name: "feedback", sql: "INTEGER CHECK (feedback IS NULL OR feedback IN (-1, 1))", note: "-1 down, 1 up, NULL none." },
+        { name: "created_at", sql: "TEXT NOT NULL DEFAULT now" },
+        { name: "updated_at", sql: "TEXT NOT NULL DEFAULT now" },
+      ],
+      indexes: [{ name: "encounters_user_day", on: "user_id, day" }],
+      code: "`game.py` (`offer_encounters`, `update_encounter`); the `offer_encounters` and `update_encounter` tools",
+    },
+    {
+      id: "xp_ledger", since: 12, x: 64, y: 1490,
+      short: "every XP ever earned, append-only",
+      about: "The only record of XP. Levels, the hero's and each area's, are worked out from its sums (`game_rules.level_for`). Rows are only added, and a retry can't pay twice.",
+      key: "Unique: `(user_id, source, source_key)`, so a day, boss, tracker week or encounter pays once (`INSERT OR IGNORE`).",
+      columns: [
+        { name: "id", sql: "INTEGER PRIMARY KEY AUTOINCREMENT" },
+        { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
+        { name: "area_id", sql: "TEXT REFERENCES areas(id)", note: "The area that earned it; NULL: the hero." },
+        { name: "source", sql: "TEXT NOT NULL CHECK (source IN ('day', 'boss', 'tracker_week', 'encounter'))" },
+        { name: "source_key", sql: "TEXT NOT NULL", note: "What was paid for: `day:<id>`, `day:<id>:<area>`, a boss id, `<tracker id>:2026-W50` or an encounter id." },
+        { name: "xp", sql: "INTEGER NOT NULL CHECK (xp > 0)", note: "Always above 0: XP is only ever added, so a level never drops." },
+        { name: "day", sql: "TEXT NOT NULL CHECK (date(day) IS day)" },
+        { name: "created_at", sql: "TEXT NOT NULL DEFAULT now" },
+      ],
+      indexes: [{ name: "xp_ledger_user_day", on: "user_id, day" }],
+      code: "`game.py`; the amounts are in `game_rules.py`",
+    },
   ],
   // from: the referencing column (many), to: the referenced key (one).
   // sides: which side of each table the line leaves from. labelAt overrides the label's place.
@@ -647,10 +817,46 @@ const MODEL = {
       label: "allowed by", labelAt: [392, 470, "middle"],
       card: "Who pressed Allow.",
       onDelete: "CASCADE. Revoking also deletes the person's waiting codes." },
+    { id: "quest-day", since: 12, from: ["day_quests", "day_id"], to: ["days", "id"], sides: ["left", "left"], cascade: true,
+      label: "on day", labelAt: [418, 1830, "end"],
+      card: "A day has its quests; each quest is on exactly one day.",
+      onDelete: "CASCADE: deleting a day deletes its quests." },
+    { id: "quest-task", since: 12, from: ["day_quests", "task_id"], to: ["tasks", "id"], sides: ["right", "left"], optional: true,
+      label: "for task", labelAt: [738, 1850, "start"],
+      card: "The task a quest is for. A task can be a quest on many days, but once on each.",
+      onDelete: "SET NULL: deleting the task keeps the quest, with its title and outcome." },
+    { id: "quest-area", since: 12, from: ["day_quests", "area_id"], to: ["areas", "id"], sides: ["left", "left"], optional: true,
+      label: "counts for", labelAt: [418, 1890, "end"],
+      card: "The area a quest counts for; many quests per area.",
+      onDelete: "Nothing; areas are archived, never deleted." },
+    { id: "boss-area", since: 12, from: ["bosses", "area_id"], to: ["areas", "id"], sides: ["left", "left"],
+      label: "boss of", labelAt: [418, 2250, "end"],
+      card: "An area has at most one active boss, and any number of earlier ones.",
+      onDelete: "Nothing; areas are archived, never deleted." },
+    { id: "boss-task", since: 12, from: ["bosses", "task_id"], to: ["tasks", "id"], sides: ["right", "left"], optional: true,
+      label: "is task", labelAt: [738, 2250, "start"],
+      card: "The task whose checklist is the boss's health.",
+      onDelete: "SET NULL: deleting the task keeps the boss; the next `settle` retires it." },
+    { id: "tracker-area", since: 12, from: ["trackers", "area_id"], to: ["areas", "id"], sides: ["left", "right"], optional: true,
+      label: "counts for", labelT: 0.35,
+      card: "The area a tracker's XP counts for.",
+      onDelete: "Nothing; areas are archived, never deleted." },
+    { id: "log-tracker", since: 12, from: ["tracker_logs", "tracker_id"], to: ["trackers", "id"], sides: ["right", "right"], cascade: true,
+      label: "logged on", labelAt: [1100, 1700, "end"],
+      card: "A tracker has any number of logs.",
+      onDelete: "CASCADE: deleting a tracker deletes its logs." },
+    { id: "encounter-area", since: 12, from: ["encounters", "area_id"], to: ["areas", "id"], sides: ["left", "right"], optional: true,
+      label: "toward", labelT: 0.3,
+      card: "The area an encounter is for, if any.",
+      onDelete: "Nothing; areas are archived, never deleted." },
+    { id: "xp-area", since: 12, from: ["xp_ledger", "area_id"], to: ["areas", "id"], sides: ["right", "left"], optional: true,
+      label: "earned in", labelT: 0.5,
+      card: "The area that earned the XP; NULL rows belong to the hero.",
+      onDelete: "Nothing; areas are archived, never deleted." },
   ],
 };
 
-const GEO = { W: 272, HEAD: 38, ROW: 24, PAD: 6, FOOT: 22 };
+const GEO = { W: 272, HEAD: 38, ROW: 24, PAD: 6, FOOT: 22, INDEX_LINE: 16 };
 
 const DIAGRAM_CSS = `
 .t-fill { fill: var(--surface); }
@@ -736,7 +942,7 @@ function badges(c) {
 }
 
 function tableHeight(t, v) {
-  return GEO.HEAD + visibleColumns(t, v).length * GEO.ROW + GEO.PAD + (t.indexes ? GEO.FOOT : 0);
+  return GEO.HEAD + visibleColumns(t, v).length * GEO.ROW + GEO.PAD + (t.indexes ? GEO.FOOT + (t.indexes.length - 1) * GEO.INDEX_LINE : 0);
 }
 
 function rowY(t, column, v) {
@@ -777,7 +983,11 @@ function tableSvg(t, v, standalone) {
   if (t.indexes) {
     const fy = y + HEAD + cols.length * ROW + PAD;
     s.push(`<line class="t-rule" x1="${x}" y1="${fy}" x2="${x + W}" y2="${fy}"/>`);
-    s.push(`<text class="t-index" x="${x + 14}" y="${fy + 15}">${t.indexes.map((i) => `index ${i.name} (${i.on})`).join(", ")}</text>`);
+    // One line per index; a line too wide for the table gives just the index's name (its columns are in the panel).
+    t.indexes.forEach((i, k) => {
+      const full = `index ${i.name} (${i.on})`;
+      s.push(`<text class="t-index" x="${x + 14}" y="${fy + 15 + k * GEO.INDEX_LINE}">${full.length <= 38 ? full : `index ${i.name}`}</text>`);
+    });
   }
   s.push(`<rect class="t-outline" x="${x}" y="${y}" width="${W}" height="${h}" rx="8"/>`);
   s.push(`</g>`);
@@ -845,7 +1055,8 @@ function describeVersion(v) {
 
 // The tables diagram as SVG text. standalone: with its own colors, title and legend, for docs/data-model.svg.
 function canvasHeight(v) {
-  const { height, tall } = MODEL.canvas;
+  const { height, tall, taller } = MODEL.canvas;
+  if (v >= taller.since) return taller.height;
   return v >= tall.since ? tall.height : height;
 }
 
