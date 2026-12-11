@@ -11,17 +11,31 @@ TRACKER_WEEK_XP = 15
 ENCOUNTER_XP = 5
 ENCOUNTERS_PER_DAY_MAX = 2
 SHIELDS_MAX = 2
+# What the knight's camp gains every 5 levels, and the chapter that comes with it (frontend/src/campScene.ts draws them).
 PROPS = [
-    "banner",
-    "woodpile",
     "tent",
-    "lantern",
+    "cooking pot",
+    "banner",
+    "treasure chest",
     "horse",
-    "standing stone",
+    "oath stone",
     "war drum",
     "forge",
-    "tower",
+    "keep",
     "dragon skull",
+]
+CHAPTERS = [
+    (50, "Dragonslayer"),
+    (45, "Castellan"),
+    (40, "Forgemaster"),
+    (35, "Gilded Captain"),
+    (30, "Oathkeeper"),
+    (25, "Outrider"),
+    (20, "Champion"),
+    (15, "Knight-errant"),
+    (10, "Squire"),
+    (5, "Made camp"),
+    (1, "On the road"),
 ]
 
 LEVEL_FIRST_COST = 30
@@ -33,7 +47,9 @@ COMPOUND_RATE = 1.01
 SHIELD_EVERY = 7
 MISSES_TO_BREAK = 2
 LEVELS_PER_PROP = 5
-ARMOR_TIERS = [(35, "gilded"), (20, "plate"), (10, "scale"), (5, "chain"), (1, "leather")]
+ARMOR_TIERS = [(35, "gilded"), (10, "plate"), (1, "leather")]
+ROARING_STREAK = 7
+ROARING_LEVEL = 20
 ROMAN_DIGITS = [
     (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
     (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
@@ -148,9 +164,19 @@ def armor_tier(level: int) -> str:
 
 
 def props(level: int) -> list[str]:
-    """One camp prop per 5 levels; once the list is used up it starts again as 'banner II', 'woodpile II'..."""
-    out = []
-    for i in range(level // LEVELS_PER_PROP):
-        lap = i // len(PROPS)
-        out.append(PROPS[i % len(PROPS)] + (f" {roman(lap + 1)}" if lap else ""))
-    return out
+    """One camp prop per 5 levels, until the list is used up."""
+    return PROPS[:level // LEVELS_PER_PROP]
+
+
+def chapter(level: int) -> str:
+    return next((name for from_level, name in CHAPTERS if level >= from_level), CHAPTERS[-1][1])
+
+
+def fire_size(level: int, streak: int, best: int, boss_today: bool) -> str:
+    """The campfire: roaring on the day a boss fell; else embers after a broken streak; else roaring in a
+    long streak or for a champion; else steady."""
+    if boss_today:
+        return "roaring"
+    if streak == 0 and best > 0:
+        return "embers"
+    return "roaring" if streak >= ROARING_STREAK or level >= ROARING_LEVEL else "steady"

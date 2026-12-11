@@ -929,8 +929,7 @@ def state(conn: sqlite3.Connection, user_id: int, today: str) -> dict:
 
     day_rows = conn.execute("SELECT * FROM days WHERE user_id = ?", (user_id,)).fetchall()
     cleared_days = sum(1 for r in day_rows if r["cleared_at"] is not None)
-    rest = [_WEEKDAYS.index(x) for x in settings.get("rest_days", []) if x in _WEEKDAYS]
-    streak = game_rules.streak([{"day": r["day"], "cleared": r["cleared_at"] is not None} for r in day_rows], today, rest)
+    streak = _streak(conn, user_id, settings, today)
 
     today_day = day_of(conn, user_id, today)
     for quest in today_day["quests"]:
@@ -976,26 +975,36 @@ def state(conn: sqlite3.Connection, user_id: int, today: str) -> dict:
             "streak": streak, "day": today_day, "waiting": waiting(conn, user_id, today), "bosses": bosses,
             "trophies": trophies, "trackers": trackers, "encounters": encounters, "feedback": feedback,
             "rewards": rewards, "recent_days": recent,
-            "knight": _knight(conn, user_id, hero_level["level"], today_day)}
+            "knight": _knight(conn, user_id, hero_level["level"], today_day, streak)}
 
 
-def _knight(conn: sqlite3.Connection, user_id: int, level: int, day: dict) -> dict:
-    """He wins on a day that was cleared or saw a boss fall, rests on a closed one, else he's on the road."""
-    if day["cleared"] or conn.execute("SELECT 1 FROM xp_ledger WHERE user_id = ? AND source = 'boss' AND day = ?",
-                                      (user_id, day["day"])).fetchone():
-        pose = "victory"
-    else:
-        pose = "rest" if day["closed"] else "idle"
-    return {"armor": game_rules.armor_tier(level), "props": game_rules.props(level), "pose": pose}
+def _streak(conn: sqlite3.Connection, user_id: int, settings: dict, today: str) -> dict:
+    rest = [_WEEKDAYS.index(x) for x in settings.get("rest_days", []) if x in _WEEKDAYS]
+    rows = conn.execute("SELECT day, cleared_at FROM days WHERE user_id = ?", (user_id,)).fetchall()
+    return game_rules.streak([{"day": r["day"], "cleared": r["cleared_at"] is not None} for r in rows], today, rest)
+
+
+def _knight(conn: sqlite3.Connection, user_id: int, level: int, day: dict, streak: dict) -> dict:
+    """The knight and his camp on `day`. celebrate is what he won that day with the XP it paid: a boss, else
+    the cleared day (pose, for pages from before the camp, says the same with "victory")."""
+    won = {r["source"]: r["xp"] for r in conn.execute(
+        "SELECT source, SUM(xp) AS xp FROM xp_ledger WHERE user_id = ? AND source IN ('boss', 'day') AND day = ? GROUP BY source",
+        (user_id, day["day"]))}
+    kind = "boss" if "boss" in won else "day" if day["cleared"] else None
+    return {"armor": game_rules.armor_tier(level), "props": game_rules.props(level),
+            "pose": "victory" if kind else "rest" if day["closed"] else "idle",
+            "chapter": game_rules.chapter(level),
+            "fire": game_rules.fire_size(level, streak["streak"], streak["best"], kind == "boss"),
+            "celebrate": {"kind": kind, "xp": won.get(kind, 0)} if kind else None}
 
 
 def card(conn: sqlite3.Connection, user_id: int, day: dict, today: str) -> dict:
-    """What the knight's card (mcp_app.py) draws besides a day just planned or closed, with state's keys. Only reads."""
+    """What the knight's card (mcp_app.py) draws besides a day just planned or closed, with state's keys."""
     xp = conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ?", (user_id,)).fetchone()[0]
     level = game_rules.level_for(xp)["level"]
     return {"today": today, "hero": {"xp": xp, "level": level},
             "areas": [dict(r) for r in conn.execute("SELECT id, name, emoji FROM areas WHERE user_id = ?", (user_id,))],
-            "bosses": _active_bosses(conn, user_id), "knight": _knight(conn, user_id, level, day)}
+            "bosses": _active_bosses(conn, user_id), "knight": _knight(conn, user_id, level, day, _streak(conn, user_id, profile(conn, user_id)["settings"], today))}
 
 
 def _active_bosses(conn: sqlite3.Connection, user_id: int) -> list[dict]:

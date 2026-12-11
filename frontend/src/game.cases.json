@@ -1160,23 +1160,18 @@
    "out": "leather"
   },
   {
-   "name": "4",
-   "in": 4,
+   "name": "9",
+   "in": 9,
    "out": "leather"
-  },
-  {
-   "name": "5",
-   "in": 5,
-   "out": "chain"
   },
   {
    "name": "10",
    "in": 10,
-   "out": "scale"
+   "out": "plate"
   },
   {
-   "name": "20",
-   "in": 20,
+   "name": "34",
+   "in": 34,
    "out": "plate"
   },
   {
@@ -1200,33 +1195,197 @@
    "name": "5",
    "in": 5,
    "out": [
-    "banner"
+    "tent"
    ]
   },
   {
    "name": "12",
    "in": 12,
    "out": [
-    "banner",
-    "woodpile"
+    "tent",
+    "cooking pot"
    ]
   },
   {
-   "name": "55",
-   "in": 55,
+   "name": "50",
+   "in": 50,
    "out": [
-    "banner",
-    "woodpile",
     "tent",
-    "lantern",
+    "cooking pot",
+    "banner",
+    "treasure chest",
     "horse",
-    "standing stone",
+    "oath stone",
     "war drum",
     "forge",
-    "tower",
-    "dragon skull",
-    "banner II"
+    "keep",
+    "dragon skull"
    ]
+  },
+  {
+   "name": "75",
+   "in": 75,
+   "out": [
+    "tent",
+    "cooking pot",
+    "banner",
+    "treasure chest",
+    "horse",
+    "oath stone",
+    "war drum",
+    "forge",
+    "keep",
+    "dragon skull"
+   ]
+  }
+ ],
+ "chapter": [
+  {
+   "name": "1",
+   "in": 1,
+   "out": "On the road"
+  },
+  {
+   "name": "4",
+   "in": 4,
+   "out": "On the road"
+  },
+  {
+   "name": "5",
+   "in": 5,
+   "out": "Made camp"
+  },
+  {
+   "name": "10",
+   "in": 10,
+   "out": "Squire"
+  },
+  {
+   "name": "15",
+   "in": 15,
+   "out": "Knight-errant"
+  },
+  {
+   "name": "20",
+   "in": 20,
+   "out": "Champion"
+  },
+  {
+   "name": "25",
+   "in": 25,
+   "out": "Outrider"
+  },
+  {
+   "name": "30",
+   "in": 30,
+   "out": "Oathkeeper"
+  },
+  {
+   "name": "35",
+   "in": 35,
+   "out": "Gilded Captain"
+  },
+  {
+   "name": "40",
+   "in": 40,
+   "out": "Forgemaster"
+  },
+  {
+   "name": "45",
+   "in": 45,
+   "out": "Castellan"
+  },
+  {
+   "name": "50",
+   "in": 50,
+   "out": "Dragonslayer"
+  },
+  {
+   "name": "99",
+   "in": 99,
+   "out": "Dragonslayer"
+  }
+ ],
+ "fire": [
+  {
+   "name": "a new player",
+   "in": {
+    "level": 1,
+    "streak": 0,
+    "best": 0,
+    "boss_today": false
+   },
+   "out": "steady"
+  },
+  {
+   "name": "a run going",
+   "in": {
+    "level": 3,
+    "streak": 6,
+    "best": 6,
+    "boss_today": false
+   },
+   "out": "steady"
+  },
+  {
+   "name": "seven in a row",
+   "in": {
+    "level": 3,
+    "streak": 7,
+    "best": 7,
+    "boss_today": false
+   },
+   "out": "roaring"
+  },
+  {
+   "name": "a broken run",
+   "in": {
+    "level": 4,
+    "streak": 0,
+    "best": 3,
+    "boss_today": false
+   },
+   "out": "embers"
+  },
+  {
+   "name": "a champion",
+   "in": {
+    "level": 20,
+    "streak": 1,
+    "best": 9,
+    "boss_today": false
+   },
+   "out": "roaring"
+  },
+  {
+   "name": "a champion's broken run",
+   "in": {
+    "level": 20,
+    "streak": 0,
+    "best": 9,
+    "boss_today": false
+   },
+   "out": "embers"
+  },
+  {
+   "name": "a boss fell today",
+   "in": {
+    "level": 1,
+    "streak": 2,
+    "best": 2,
+    "boss_today": true
+   },
+   "out": "roaring"
+  },
+  {
+   "name": "a boss fell after a broken run",
+   "in": {
+    "level": 4,
+    "streak": 0,
+    "best": 3,
+    "boss_today": true
+   },
+   "out": "roaring"
   }
  ]
 }

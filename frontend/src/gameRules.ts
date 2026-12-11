@@ -7,17 +7,31 @@ export const TRACKER_WEEK_XP = 15;
 export const ENCOUNTER_XP = 5;
 export const ENCOUNTERS_PER_DAY_MAX = 2;
 export const SHIELDS_MAX = 2;
+// What the knight's camp gains every 5 levels, and the chapter that comes with it (campScene.ts draws them).
 export const PROPS = [
-  "banner",
-  "woodpile",
   "tent",
-  "lantern",
+  "cooking pot",
+  "banner",
+  "treasure chest",
   "horse",
-  "standing stone",
+  "oath stone",
   "war drum",
   "forge",
-  "tower",
+  "keep",
   "dragon skull",
+];
+const CHAPTERS: [number, string][] = [
+  [50, "Dragonslayer"],
+  [45, "Castellan"],
+  [40, "Forgemaster"],
+  [35, "Gilded Captain"],
+  [30, "Oathkeeper"],
+  [25, "Outrider"],
+  [20, "Champion"],
+  [15, "Knight-errant"],
+  [10, "Squire"],
+  [5, "Made camp"],
+  [1, "On the road"],
 ];
 
 const LEVEL_FIRST_COST = 30;
@@ -31,17 +45,18 @@ const MISSES_TO_BREAK = 2;
 const LEVELS_PER_PROP = 5;
 const ARMOR_TIERS: [number, string][] = [
   [35, "gilded"],
-  [20, "plate"],
-  [10, "scale"],
-  [5, "chain"],
+  [10, "plate"],
   [1, "leather"],
 ];
+const ROARING_STREAK = 7;
+const ROARING_LEVEL = 20;
 const ROMAN_DIGITS: [number, string][] = [
   [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
   [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
 ];
 const DAY_MS = 86_400_000;
 
+export type Fire = "embers" | "steady" | "roaring";
 export type Verdict = "cleared" | "open" | "rested";
 export type Award = [string | null, string, number];
 
@@ -168,12 +183,17 @@ export function armorTier(level: number): string {
   return (ARMOR_TIERS.find(([from]) => level >= from) ?? ARMOR_TIERS[ARMOR_TIERS.length - 1])[1];
 }
 
-// One camp prop per 5 levels; once the list is used up it starts again as "banner II", "woodpile II"...
-export function props(level: number): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < Math.floor(level / LEVELS_PER_PROP); i++) {
-    const lap = Math.floor(i / PROPS.length);
-    out.push(PROPS[i % PROPS.length] + (lap > 0 ? ` ${roman(lap + 1)}` : ""));
-  }
-  return out;
+// One camp prop per 5 levels, until the list is used up.
+export const props = (level: number): string[] => PROPS.slice(0, Math.floor(level / LEVELS_PER_PROP));
+
+export function chapter(level: number): string {
+  return (CHAPTERS.find(([from]) => level >= from) ?? CHAPTERS[CHAPTERS.length - 1])[1];
+}
+
+// The campfire: roaring on the day a boss fell; else embers after a broken streak; else roaring in a long
+// streak or for a champion; else steady.
+export function fireSize(level: number, streak: number, best: number, bossToday: boolean): Fire {
+  if (bossToday) return "roaring";
+  if (streak === 0 && best > 0) return "embers";
+  return streak >= ROARING_STREAK || level >= ROARING_LEVEL ? "roaring" : "steady";
 }

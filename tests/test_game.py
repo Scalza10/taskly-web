@@ -734,7 +734,8 @@ def test_state_of_a_new_player(conn, uid):
     assert s["today"] == D and s["daily_quest_count"] == 3 and s["time_zone"] is None
     assert (s["hero"]["level"], s["hero"]["xp"], s["hero"]["need"], s["hero"]["roman"]) == (1, 0, 30, "I")
     assert s["compound"] == {"cleared_days": 0, "value": 1.0, "label": "×1.00"}
-    assert s["knight"] == {"armor": "leather", "props": [], "pose": "idle"}
+    assert s["knight"] == {"armor": "leather", "props": [], "pose": "idle",
+                           "chapter": "On the road", "fire": "steady", "celebrate": None}
     assert s["day"]["quests"] == [] and s["areas"] == [] and s["trackers"] == [] and s["bosses"] == []
     assert s["streak"] == {"streak": 0, "best": 0, "shields": 0}
 
@@ -751,6 +752,28 @@ def test_state_after_a_cleared_day(conn, uid):
     conn.commit()
     q = game.state(conn, uid, D)["day"]["quests"][0]
     assert q["status"] is None and q["list_id"] is None
+
+
+def test_the_knight_celebrates_a_cleared_day_and_a_boss_before_it(conn, uid):
+    work = game.set_area(conn, uid, "Work")["id"]
+    t = _task(conn, uid, "a", True)
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": work}], [])
+    assert game.state(conn, uid, D)["knight"]["celebrate"] == {"kind": "day", "xp": 15}
+    boss = _boss_task(conn, uid, steps=2)
+    game.start_boss(conn, uid, boss, "Work", D)
+    for step in range(2):
+        tasks.update_task(conn, boss["id"], uid, check=(f"c{step}", True))
+    conn.execute("UPDATE xp_ledger SET day = ? WHERE source = 'boss'", (D,))  # paid on the real today
+    conn.commit()
+    knight = game.state(conn, uid, D)["knight"]
+    assert (knight["celebrate"], knight["fire"], knight["pose"]) == ({"kind": "boss", "xp": 30}, "roaring", "victory")
+
+
+def test_the_fire_burns_low_after_a_broken_streak(conn, uid):
+    for day in ("2026-12-01", "2026-12-02"):
+        game.plan(conn, uid, day, [{"task_id": _task(conn, uid, day, True), "area_id": None}], [])
+    assert game.state(conn, uid, "2026-12-03")["knight"]["fire"] == "steady"
+    assert game.state(conn, uid, "2026-12-09")["knight"]["fire"] == "embers"
 
 
 def test_state_pose_is_rest_for_a_closed_uncleared_day(conn, uid):

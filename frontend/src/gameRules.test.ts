@@ -3,10 +3,12 @@ import cases from "./game.cases.json";
 import {
   armorTier,
   bossXp,
+  chapter,
   compound,
   compoundLabel,
   dayAwards,
   dayVerdict,
+  fireSize,
   isoWeek,
   levelFor,
   props,
@@ -64,4 +66,12 @@ test.each(cases.armor)("armor: $name", ({ in: level, out }) => {
 
 test.each(cases.props)("props: $name", ({ in: level, out }) => {
   expect(props(level)).toEqual(out);
+});
+
+test.each(cases.chapter)("chapter: $name", ({ in: level, out }) => {
+  expect(chapter(level)).toBe(out);
+});
+
+test.each(cases.fire)("fire: $name", ({ in: i, out }) => {
+  expect(fireSize(i.level, i.streak, i.best, i.boss_today)).toBe(out);
 });

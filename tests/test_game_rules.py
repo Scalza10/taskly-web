@@ -78,6 +78,16 @@ def test_props(case):
     assert game_rules.props(case["in"]) == case["out"]
 
 
+@named("chapter")
+def test_chapter(case):
+    assert game_rules.chapter(case["in"]) == case["out"]
+
+
+@named("fire")
+def test_fire(case):
+    assert game_rules.fire_size(**case["in"]) == case["out"]
+
+
 def test_streak_walks_from_the_first_cleared_day_not_the_oldest_row():
     # A stray row from 1900 once made every read walk four centuries of days.
     days = [{"day": "1900-01-01", "cleared": False}, {"day": "2999-12-30", "cleared": True}]
