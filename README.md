@@ -309,6 +309,31 @@ The Quest tools (they join the lists' tools above; the same sign-in, and they wo
 `today`, your date, as the task tools do; `plan_day` and `close_day` also take `day`. The tables are `game_profiles`, `areas`, `days`,
 `day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12).
 
+### The Quest tab
+
+The page's fifth tab shows the same game without a chat. It needs no list, so it works before you
+have made one. It shows the knight, today's quests (tick one and the task is finished, as
+anywhere) with the day's verdict in words (cleared, in progress or rested, never a count of
+what's left), your bosses with their health (a boss's unticked checklist steps; ticking a step is
+a hit), your trackers with a +1 button (and a 5-second Undo), today's encounters (take, done,
+a thumbs up or down; their links open only if they are `http` or `https`) and the character sheet
+(levels, the Compound number, streak and shields, trophies and rewards). Claiming a reward
+needs a connection; everything else is queued.
+
+Offline, tracker +1s and encounter taps are queued like task changes (`POST /api/trackers/{id}/logs`
+and `PATCH /api/encounters/{id}`) and shown at once; quests and boss health follow the tasks in
+the page's copy. The page keeps the last game it downloaded (after each sync) next to the lists'
+copy, so the tab opens offline. XP and levels are the server's: they update at the next sync.
+Planning and closing the day stay in the chat with Claude. The first time the page is online
+with no game time zone set, it sends the device's.
+
+The knight sits by a campfire, drawn with three.js from simple shapes (no model files, nothing
+fetched). He is on the road (idle), rests at the fire once the day is closed or the debrief time
+has passed, and raises his sword once for each cleared day or defeated boss (this device
+remembers which it has shown). His armour and the camp's props follow your level. three.js loads
+only when you open the tab. With reduced motion set in your system the scene is one still frame,
+and if WebGL isn't available a plain drawing takes its place.
+
 ## Layout
 
 ```
@@ -341,7 +366,7 @@ frontend/
   src/          the page: React + TypeScript (api.ts calls the API; sync.ts sends the queued task changes and downloads /api/sync)
     store.ts, view.ts, sync.ts, device.ts, useLocal.ts, StatusLine.tsx   the device's copy (IndexedDB) and its queue of unsent changes, what the screen shows, syncing, the page's one store and sync, the hook that triggers syncs, the "N changes waiting" line
     Login.tsx, Header.tsx, ChangePassword.tsx   the login screen, the header (screen tabs, your name, light/dark, the menu) and the phone's tab bar, the password form
-    ListsPage.tsx   everything after logging in: the header and the Today, List, Board and Focus screens
+    ListsPage.tsx   everything after logging in: the header and the Today, List, Board, Focus and Quest screens
     TodayScreen.tsx, today.ts   the Today screen: from every list, what's starred (whatever its date), overdue, due today and in progress, then what was done today; its add bar adds a task due today to the list picked there
     ListScreen.tsx, TaskItem.tsx, NewList.tsx, ListSettings.tsx   the List screen: the picker, the "Due today" filter, the add bar, the tasks (each with its star), new list, members and rename/delete
     DuePicker.tsx, due.ts   a task's due date and time: the picker under a task (Today, Tomorrow, any day, none; a time if you like; how it repeats), and the chips' labels (today, tomorrow, overdue) and the filter, by the device's date and time zone
@@ -354,6 +379,9 @@ frontend/
     FocusScreen.tsx, timer.ts, useTimer.ts   the Focus screen's pomodoro timer, the task focused on and the sessions per task (kept on the device only)
     stages.ts     a task's stage (status): labels, the Board's buttons and drops, the List's and Today's headlines
     Chrome.tsx, style.css, useWide.ts   shared pieces (wordmark, avatar, blobs), the "Organic" look (Archivo, bundled locally), desktop vs phone at 900px
+    QuestScreen.tsx, DayPanel.tsx, BossCard.tsx, TrackerRow.tsx, Encounters.tsx, CharacterSheet.tsx, questText.ts   the Quest screen and its parts, and its words
+    gameView.ts, gameRules.ts, game.cases.json   the Quest on the device: the game with the unsent changes applied, and the rules worked out as the server does (the cases are the server's test cases too)
+    KnightScene.tsx, knightWorld.ts, knightPose.ts   the knight: the component (lazy load, reduced motion, SVG fallback), the three.js scene (the only importer of three) and his pose
     pickList.ts, screen.ts   which list and which screen are open
     messages.ts   the text shown for API errors
   public/       the icon (icon.svg) and the PNGs made from it (`npm --prefix frontend run icons`)

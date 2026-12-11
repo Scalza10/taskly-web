@@ -326,11 +326,11 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
       <dl class="stores">
         <div>
           <dt><code>snapshot</code></dt>
-          <dd>One entry, under the key <code>"current"</code>: <code>{ data, syncedAt }</code>, where <code>data</code> is the last <code>/api/sync</code> answer.</dd>
+          <dd>Two entries. Under the key <code>"current"</code>: <code>{ data, syncedAt }</code>, where <code>data</code> is the last <code>/api/sync</code> answer. Under <code>"game"</code>: <code>{ data, me, syncedAt }</code>, the last <code>GET /api/game</code> answer (the Quest's copy, fetched after each sync; <code>me</code> is whose it is). Same store, so the database stays at version 1.</dd>
         </div>
         <div>
           <dt><code>queue</code></dt>
-          <dd>Task changes not sent yet, keyed by <code>seq</code> (auto-increment, so they go out in the order they were made): <code>{ seq, method, path, body, queuedAt }</code>.
+          <dd>Changes not sent yet (the Quest adds <code>POST /api/trackers/{id}/logs</code> with <code>{ id, amount, day }</code> and <code>PATCH /api/encounters/{id}</code> with <code>{ state?, feedback? }</code>); task changes first, keyed by <code>seq</code> (auto-increment, so they go out in the order they were made): <code>{ seq, method, path, body, queuedAt }</code>.
             <ul class="calls">
               <li><code>POST /api/tasks</code> with <code>{ id, list_id, title, due_date?, due_time?, due_zone?, notes?, starred?, checklist? }</code></li>
               <li><code>PATCH /api/tasks/{id}</code> with <code>{ title?, status?, due_date?, due_time?, due_zone?, repeat?, notes?, starred?, checklist?, check? }</code>, where <code>checklist</code> replaces the steps and <code>check: { id, done }</code> ticks one (which can move the status, as the server does), where <code>due_date</code> replaces the due date with its time (the picker sends <code>repeat</code> with them), <code>due_date: null</code> removes it and its repeat, and <code>notes: null</code> or <code>repeat: null</code> removes those (<code>starred: null</code> leaves the star) (pages from before statuses sent <code>{ title?, done? }</code>, still accepted). Finishing a repeating task adds <code>next_id</code>, the next task's id, made on the phone, and <code>finished_on</code>, the day it was finished there.</li>
@@ -339,7 +339,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
           </dd>
         </div>
       </dl>
-      <p class="note">A task with a change still waiting is marked <code>pending</code>; that flag exists only on the phone. <code>localStorage</code> holds <code>taskly.list</code> (the open list) and <code>taskly-theme</code> (light or dark, once chosen).</p>
+      <p class="note">A task with a change still waiting is marked <code>pending</code>; that flag exists only on the phone. <code>localStorage</code> holds <code>taskly.list</code> (the open list) and <code>taskly-theme</code> (light or dark, once chosen). Also <code>taskly.screen</code> (the open tab) and <code>taskly.questSeen</code> (the knight's victories already shown, at most 50).</p>
       <p class="note">Logging out clears all of it. Logging in as someone else clears both stores first.</p>
     </article>
   </div>
