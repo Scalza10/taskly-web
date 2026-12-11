@@ -222,20 +222,27 @@ function addCamp(scene: Scene, kit: Kit, gear: Gear): { animate: Animate[]; laid
   const animate: Animate[] = [];
   const wood = matte(0x3b2418), gold = steel(0xc9a24a);
 
-  const seat = place(mesh(new CylinderGeometry(0.21, 0.23, 1.7, 7), matte(0x3e2619)), -1.5, 0.21, 0.05);
-  seat.rotation.x = Math.PI / 2;
+  // He sits on a stump. Keep his round shield away from the seat: against it, it made a wheelchair.
+  const seat = place(new Group(), -1.56, 0, 0.05), bark = matte(0x3e2619);
+  seat.add(place(mesh(new CylinderGeometry(0.33, 0.4, 0.4, 8), bark), 0, 0.2, 0));
+  seat.add(place(mesh(new CylinderGeometry(0.3, 0.3, 0.03, 8), matte(0x8a6238)), 0, 0.405, 0));
+  for (const [far, around] of [[0.36, 0.5], [0.4, 2.2], [0.38, 3.9], [0.36, 5.2]]) {
+    const root = place(box(0.34, 0.14, 0.15, bark), Math.cos(around) * far, 0.06, Math.sin(around) * far);
+    root.rotation.set(0, -around, -0.25);
+    seat.add(root);
+  }
   const bedroll = place(mesh(new CylinderGeometry(0.17, 0.17, 0.95, 8), matte(0x4f5c3f)), -2.5, 0.17, 1.0);
   bedroll.rotation.set(0, 0.5, Math.PI / 2);
   const sack = place(mesh(new DodecahedronGeometry(0.24, 0), matte(0x7a6248)), 1.9, 0.26, 1.0);
   sack.scale.set(1, 1.2, 0.9);
   scene.add(seat, bedroll, sack, place(box(0.12, 0.08, 0.12, matte(0x2b1a12)), 1.9, 0.56, 1.0));
 
-  const sword = place(new Group(), -2.15, -0.05, 0.6);
+  const sword = place(new Group(), -2.3, -0.05, 0.45);
   sword.add(place(box(0.07, 0.95, 0.025, steel(0xa8b6ca)), 0, 0.42, 0), place(box(0.34, 0.06, 0.07, matte(0x6b4a2a)), 0, 0.92, 0));
   sword.add(place(box(0.06, 0.22, 0.06, wood), 0, 1.06, 0), place(mesh(new SphereGeometry(0.05, 6, 4), gold), 0, 1.19, 0));
   sword.rotation.set(0.12, 0.6, -0.12);
-  const shield = place(makeShield(kit), -1.55, 0.34, 0.62);
-  shield.rotation.set(-0.25, 0.35, 0);
+  const shield = place(makeShield(kit), -2.33, 0.45, 0.68); // leaning on the sword
+  shield.rotation.set(-0.22, 0.15, 0);
   scene.add(sword, shield);
 
   // 5: a tent

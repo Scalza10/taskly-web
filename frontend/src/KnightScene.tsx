@@ -194,9 +194,11 @@ function CampDrawing({ level, label }: { level: number; label: string }) {
       <ellipse cx="520" cy="414" rx="340" ry="112" fill="url(#camp-glow)" />
       {level >= 5 && <><path d="M110 384 205 262V384Z" fill="#5e4c38" /><path d="M205 262 300 384H205Z" fill="#8f7656" /></>}
       {level >= 15 && <><path d="M782 444V236" stroke="#4a3020" strokeWidth="5" /><path d="M784 242 852 248 842 268 852 290 784 286Z" fill="#9c2f28" /></>}
-      <rect x="148" y="372" width="94" height="30" rx="15" fill="#4f5c3f" />
-      <path d="M262 444V352M248 350H276M262 346V326" stroke="#8c9cb4" strokeWidth="7" />
-      <rect x="276" y="394" width="140" height="24" rx="4" fill="#3e2619" />
+      <path d="M228 444V352M214 350H242M228 346V326" stroke="#8c9cb4" strokeWidth="7" />
+      <circle cx="218" cy="404" r="34" fill="#5e2818" stroke="#3e1a10" strokeWidth="6" />
+      <circle cx="218" cy="404" r="9" fill="#c9a24a" />
+      <rect x="638" y="409" width="94" height="30" rx="15" fill="#4f5c3f" />
+      <path d="M314 392H382L388 436 406 448H290L308 436Z" fill="#3e2619" />
       <path d="M482 404 520 270 560 404Z" fill="#d9481f" />
       <path d="M496 404 524 300 546 404Z" fill="#ff9436" />
       <path d="M507 404 520 342 533 404Z" fill="#fff0b0" />
@@ -206,8 +208,6 @@ function CampDrawing({ level, label }: { level: number; label: string }) {
       <path d="M366 312 396 350 434 344" fill="none" stroke="#8a3e24" strokeWidth="15" />
       <rect x="328" y="256" width="38" height="38" fill="#e0a070" />
       <path d={helmed ? "M324 278 325 252 346 242 368 252 369 270Z" : "M326 268 328 254 346 248 366 254 368 262 332 272Z"} fill={helmed ? "#8a93a0" : "#2e1c14"} />
-      <circle cx="284" cy="424" r="34" fill="#5e2818" stroke="#3e1a10" strokeWidth="6" />
-      <circle cx="284" cy="424" r="9" fill="#c9a24a" />
     </svg>
   );
 }

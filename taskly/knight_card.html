@@ -125,9 +125,10 @@
     ctx.restore();
     if (level >= 5) { shape("#5e4c38", [110, 384, 205, 262, 205, 384]); shape("#8f7656", [205, 262, 300, 384, 205, 384]); }
     if (level >= 15) { limb("#4a3020", 5, [782, 444, 782, 236]); shape("#9c2f28", [784, 242, 852, 248, 842, 268, 852, 290, 784, 286]); }
-    limb("#4f5c3f", 28, [150, 387, 240, 387]);                  // bedroll, planted sword, log
-    limb("#8c9cb4", 7, [262, 444, 262, 326]); limb("#6b4a2a", 7, [248, 350, 276, 350]);
-    limb("#3e2619", 24, [276, 406, 416, 406]);
+    limb("#8c9cb4", 7, [228, 444, 228, 326]); limb("#6b4a2a", 7, [214, 350, 242, 350]);
+    disc(218, 404, 34, "#5e2818"); disc(218, 404, 9, "#c9a24a"); // his shield leans on the planted sword, away from the seat
+    limb("#4f5c3f", 28, [640, 424, 730, 424]);                  // bedroll
+    shape("#3e2619", [314, 392, 382, 392, 388, 436, 406, 448, 290, 448, 308, 436]); // the stump he sits on
     var size = (FIRE[knight.fire] || 1) * (calm ? 1 : 1 + Math.sin(tick / 3) * 0.06);
     [["#d9481f", 39, 138], ["#ff9436", 25, 104], ["#fff0b0", 13, 62]].forEach(function (f) {
       shape(f[0], [520 - f[1] * size, 404, 522, 404 - f[2] * size, 520 + f[1] * size, 404]);
@@ -138,7 +139,6 @@
     limb("#8a3e24", 15, [366, 312, 396, 350, 434, 344]);
     shape("#e0a070", [328, 256, 366, 256, 366, 294, 328, 294]);
     shape(helmed ? armor[1] : "#2e1c14", helmed ? [324, 278, 325, 252, 346, 242, 368, 252, 369, 270] : [326, 268, 328, 254, 346, 248, 366, 254, 368, 262, 332, 272]);
-    disc(284, 424, 34, "#5e2818"); disc(284, 424, 9, "#c9a24a");
   }
   if (!calm) { setInterval(function () { if (!world && state && onScreen && !document.hidden) { tick++; draw(); } }, 120); }
 
