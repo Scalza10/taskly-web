@@ -10,7 +10,7 @@ const quest = (area_id: string | null, extra: Partial<DayQuest> = {}): DayQuest 
 });
 
 // 2026-12-10. The server's pose is idle unless a test says otherwise.
-function game(extra: { cleared?: boolean; closed?: boolean; pose?: Game["knight"]["pose"]; trophies?: Boss[]; quests?: DayQuest[] } = {}): Game {
+function game(extra: { cleared?: boolean; closed?: boolean; pose?: Game["knight"]["pose"]; trophies?: Boss[]; quests?: DayQuest[]; bosses?: Boss[] } = {}): Game {
   return {
     today: "2026-12-10",
     settings: { debrief_at: "20:00" },
@@ -19,6 +19,7 @@ function game(extra: { cleared?: boolean; closed?: boolean; pose?: Game["knight"
       closed_by: extra.closed ? "user" : null, summary: null, quests: extra.quests ?? [],
     },
     trophies: extra.trophies ?? [],
+    bosses: extra.bosses ?? [],
     knight: { armor: "leather", props: [], pose: extra.pose ?? "idle" }, // as an older copy has it: no chapter, fire or celebrate
   } as unknown as Game;
 }
@@ -57,6 +58,17 @@ test("a boss and the day at once: only the boss, and the day's is settled with i
   // The day celebrated in the morning, the boss later, and the other way round.
   expect(celebrationFor(g, ["day:2026-12-10"])).toMatchObject({ kind: "boss", settles: ["boss:b2"] });
   expect(celebrationFor(g, ["boss:b2"])).toMatchObject({ kind: "day", settles: ["day:2026-12-10"] });
+});
+
+test("a boss that falls here, with the day in the same tick: the boss at once, and the day never", () => {
+  const active: Boss = { ...trophy("b5", ""), status: "active", ended_at: null, max_hp: 2 };
+  expect(celebrationFor(game({ bosses: [active] }), [])).toBeNull();
+  const g = game({ cleared: true, bosses: [{ ...active, fell: true }] });
+  const won = celebrationFor(g, []);
+  expect(won).toEqual({ kind: "boss", event: "boss:b5", settles: ["boss:b5", "day:2026-12-10"], xp: 30 });
+  expect(bossFellToday(g)).toBe(true);
+  // The server's answer names the same boss as a trophy: nothing plays again.
+  expect(celebrationFor(game({ cleared: true, pose: "victory", trophies: [trophy("b5", todayAt(11))] }), won!.settles)).toBeNull();
 });
 
 test("two bosses: each one", () => {

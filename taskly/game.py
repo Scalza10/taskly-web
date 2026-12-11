@@ -404,7 +404,8 @@ def _day_dict(conn: sqlite3.Connection, row) -> dict:
                "outcome": q["outcome"], "done_by": q["done_by"], "carried_from": q["carried_from"]}
               for q in _quest_rows(conn, row["id"])]
     return {"id": row["id"], "day": row["day"], "verdict": game_rules.day_verdict(quests),
-            "cleared": row["cleared_at"] is not None, "closed": row["closed_at"] is not None,
+            "cleared": row["cleared_at"] is not None, "planned": row["planned_at"] is not None,
+            "closed": row["closed_at"] is not None,
             "closed_by": row["closed_by"], "summary": row["summary"], "quests": quests}
 
 
@@ -985,17 +986,23 @@ def _streak(conn: sqlite3.Connection, user_id: int, settings: dict, today: str) 
 
 
 def _knight(conn: sqlite3.Connection, user_id: int, level: int, day: dict, streak: dict) -> dict:
-    """The knight and his camp on `day`. celebrate is what he won that day with the XP it paid: a boss, else
-    the cleared day (pose, for pages from before the camp, says the same with "victory")."""
-    won = {r["source"]: r["xp"] for r in conn.execute(
-        "SELECT source, SUM(xp) AS xp FROM xp_ledger WHERE user_id = ? AND source IN ('boss', 'day') AND day = ? GROUP BY source",
-        (user_id, day["day"]))}
-    kind = "boss" if "boss" in won else "day" if day["cleared"] else None
+    """The knight and his camp on `day`. celebrate is what he won that day with the XP it paid: the latest
+    boss, else the cleared day (pose, for pages from before the camp, says the same with "victory"). Its
+    event is the page's (celebrations.ts), so a view can tell one win from the next."""
+    boss = conn.execute("SELECT source_key, xp FROM xp_ledger WHERE user_id = ? AND source = 'boss' AND day = ? "
+                        "ORDER BY rowid DESC LIMIT 1", (user_id, day["day"])).fetchone()
+    won = None
+    if boss is not None:
+        won = {"kind": "boss", "event": f"boss:{boss['source_key']}", "xp": boss["xp"]}
+    elif day["cleared"]:
+        xp = conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ? AND source = 'day' AND day = ?",
+                          (user_id, day["day"])).fetchone()[0]
+        won = {"kind": "day", "event": f"day:{day['day']}", "xp": xp}
     return {"armor": game_rules.armor_tier(level), "props": game_rules.props(level),
-            "pose": "victory" if kind else "rest" if day["closed"] else "idle",
+            "pose": "victory" if won else "rest" if day["closed"] else "idle",
             "chapter": game_rules.chapter(level),
-            "fire": game_rules.fire_size(level, streak["streak"], streak["best"], kind == "boss"),
-            "celebrate": {"kind": kind, "xp": won.get(kind, 0)} if kind else None}
+            "fire": game_rules.fire_size(level, streak["streak"], streak["best"], boss is not None),
+            "celebrate": won}
 
 
 def card(conn: sqlite3.Connection, user_id: int, day: dict, today: str) -> dict:

@@ -5,8 +5,8 @@
 // - Reduced motion (prefers-reduced-motion, followed live) draws one still frame.
 // - The scene pauses (a still frame, no loop) while the page is hidden or the scene is off screen.
 // - Without WebGL, if the chunk can't load, or if the context is lost, an SVG camp shows instead.
-// - A celebration is written to localStorage taskly.questSeen once it has played in view; cut short, it plays
-//   again from its start.
+// - A celebration waits until at least half the scene is in view and no dialog is over it, and is written to
+//   localStorage taskly.questSeen once it has played; cut short, it plays again from its start.
 import { Swords } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "./api";
@@ -15,6 +15,7 @@ import { chapter, fireSize } from "./gameRules";
 import type { World, WorldState } from "./knightWorld";
 
 const SEEN = "taskly.questSeen";
+const HALF = 0.5;
 
 function readSeen(): string[] {
   try {
@@ -38,7 +39,8 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
-export function KnightScene({ game }: { game: Game }) {
+// covered: a dialog is open over the page.
+export function KnightScene({ game, covered }: { game: Game; covered: boolean }) {
   const [seen, setSeen] = useState(readSeen);
   const celebration = celebrationFor(game, seen);
   const { level } = game.hero;
@@ -46,15 +48,19 @@ export function KnightScene({ game }: { game: Game }) {
   const reduced = useReducedMotion();
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const [onScreen, setOnScreen] = useState(true);
+  const [inView, setInView] = useState(true); // half of it, enough to celebrate
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const worldRef = useRef<World | null>(null);
 
+  const playing = celebration && pageVisible && inView && !covered && (ready || failed) ? celebration : null;
+  // A day cleared here counts in the streak before the server says so.
+  const streak = Math.max(game.streak.streak, game.day.cleared ? 1 : 0);
   const state: WorldState = {
-    level, fire: fireSize(level, game.streak.streak, game.streak.best, bossFellToday(game)),
-    act: celebration?.kind ?? null, event: celebration?.event, still: reduced || !pageVisible || !onScreen,
+    level, fire: fireSize(level, streak, game.streak.best, bossFellToday(game)),
+    act: playing?.kind ?? null, event: playing?.event, still: reduced || !pageVisible || !onScreen,
   };
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -112,7 +118,11 @@ export function KnightScene({ game }: { game: Game }) {
     const frame = frameRef.current;
     if (!frame) return;
     const io = typeof IntersectionObserver === "function"
-      ? new IntersectionObserver((entries) => setOnScreen(entries.some((e) => e.isIntersecting)))
+      ? new IntersectionObserver((entries) => {
+        const latest = entries[entries.length - 1];
+        setOnScreen(latest.isIntersecting);
+        setInView(latest.intersectionRatio >= HALF);
+      }, { threshold: [0, HALF] })
       : undefined;
     io?.observe(frame);
     // The world sizes itself to the canvas (device pixel ratio capped at 2) as it draws; a still
@@ -128,7 +138,6 @@ export function KnightScene({ game }: { game: Game }) {
   // A celebration counts as played once its time has passed with the scene drawn (the world ready, or the
   // fallback shown) and in view; then he goes back to the fire. What it settles is read at the end: a day
   // finished while a boss was being celebrated goes with it.
-  const playing = celebration && pageVisible && onScreen && (ready || failed) ? celebration : null;
   const settles = useRef<string[]>([]);
   settles.current = celebration?.settles ?? [];
   const event = playing?.event;

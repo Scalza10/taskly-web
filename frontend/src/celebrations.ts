@@ -15,10 +15,15 @@ export type Celebration = {
 export const CELEBRATION_MS = { day: 2500, boss: 4200 };
 export const BOSS_RISE_MS = 500;
 
+// A boss whose task was finished here has fallen before any answer: it comes first.
+function bossesToday(game: Game): Boss[] {
+  return [...game.bosses.filter((boss) => boss.fell), ...trophiesToday(game)];
+}
+
 // The server's victory pose is the word that a boss fell today (or the day was cleared); the trophies say
 // which. Its "today" is the user's day; a trophy's moment read by the device's clock can fall on another
 // date near midnight, so with none dated today the latest trophy is named.
-function bossesToday(game: Game): Boss[] {
+function trophiesToday(game: Game): Boss[] {
   if (game.knight.pose !== "victory" || game.trophies.length === 0) return [];
   const today = game.trophies.filter((boss) => boss.ended_at && localDay(new Date(boss.ended_at)) === game.today);
   return today.length > 0 ? today : game.day.cleared ? [] : [game.trophies[0]];

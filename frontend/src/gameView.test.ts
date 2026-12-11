@@ -117,6 +117,23 @@ test("a quest added offline shows at once, once, and follows its task", () => {
   expect(applyGameQueue(game(), [put("x")], view(task("x", { status: "done", done: true }))).day.cleared).toBe(true);
 });
 
+test("an unplanned day doesn't clear here, as on the server, until a quest is added to it", () => {
+  const done = view(task("x", { status: "done", done: true }));
+  const g = game();
+  g.day.planned = false;
+  g.day.quests = [quest(1, "x", { carried_from: 9 })]; // carried over from yesterday
+  expect(applyGameQueue(g, [], done).day).toMatchObject({ verdict: "cleared", cleared: false });
+  expect(applyGameQueue(g, [q("/api/game/days/2026-12-10/quests/x", undefined, "PUT")], done).day.cleared).toBe(true);
+  g.day.planned = true;
+  expect(applyGameQueue(g, [], done).day.cleared).toBe(true);
+});
+
+test("a boss whose task is done has fallen, before the server says so", () => {
+  const g = game({ bosses: [boss, { ...boss, id: "b2", task_id: "other" }] });
+  const out = applyGameQueue(g, [], view(task("bt", { status: "done", done: true }), task("other")));
+  expect(out.bosses.map((b) => !!b.fell)).toEqual([true, false]);
+});
+
 test("on a cleared day an added quest is a bonus and the day stays cleared", () => {
   const g = game();
   g.day.cleared = true; g.day.verdict = "cleared";

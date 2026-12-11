@@ -48,12 +48,14 @@ export type DayQuest = {
 };
 export type GameDay = {
   id: number; day: string; verdict: "open" | "cleared" | "rested"; cleared: boolean; closed: boolean;
+  planned?: boolean; // missing in copies from before the camp
   closed_by: "user" | "auto" | null; summary: string | null; quests: DayQuest[];
 };
 export type WaitingQuest = { id: number; task_id: string; title: string; area_id: string | null; day: string };
 export type Boss = {
   id: string; task_id?: string | null; title: string; area_id: string; status: "active" | "defeated" | "retired";
   hp: number; max_hp: number; started_on: string; ended_at: string | null;
+  fell?: boolean; // the view's: its task is done here, and the server hasn't answered yet (gameView)
 };
 export type Tracker = {
   id: string; name: string; area: string | null; unit: "count" | "minutes" | "reps" | "pages" | "yesno";

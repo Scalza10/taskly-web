@@ -46,6 +46,7 @@ export function applyGameQueue(game: Game, queue: QueuedChange[], view: Snapshot
       const index = out.day.quests.findIndex((x) => x.task_id === id);
       const task = tasks.get(id);
       if (day !== game.today || out.day.closed) continue;
+      out.day.planned = true; // the server counts both as planning the day
       if (change.method === "DELETE" && index >= 0 && out.day.quests[index].outcome === null) out.day.quests.splice(index, 1);
       if (change.method === "PUT" && index < 0 && task) {
         out.day.quests.push({
@@ -93,13 +94,14 @@ export function applyGameQueue(game: Game, queue: QueuedChange[], view: Snapshot
     if (task.status === "done" && quest.outcome === null) quest.outcome = "done";
   }
   out.day.verdict = dayVerdict(out.day.quests);
-  if (out.day.verdict === "cleared") out.day.cleared = true; // a day the server cleared is never un-cleared
+  // A day the server cleared is never un-cleared; one nobody planned yet isn't cleared, there or here.
+  if (out.day.verdict === "cleared" && out.day.planned !== false) out.day.cleared = true;
 
   out.bosses = out.bosses.map((boss: Boss) => {
     const task = boss.status === "active" && boss.task_id ? tasks.get(boss.task_id) : undefined;
     if (!task) return boss;
     const { done, total } = progress(task.checklist);
-    return { ...boss, hp: total - done, max_hp: total };
+    return { ...boss, hp: total - done, max_hp: total, fell: task.status === "done" };
   });
   return out;
 }

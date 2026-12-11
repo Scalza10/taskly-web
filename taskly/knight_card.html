@@ -85,7 +85,7 @@
   var root = document.documentElement, state = null, tick = 0, ready = false, sent = "", onScreen = true;
   var theme = media("(prefers-color-scheme: dark)") ? "dark" : "light";
   var can = {}, waiting = {}, lastId = 1, busy = {}, asked = 0, finished = []; // ticking: what the app allows, and what's under way
-  var showing = null, over = {}, timer = 0; // the celebration on show, and the kinds that have played
+  var showing = null, over = {}, mine = null, timer = 0; // the celebration on show, the events that have played, and the one won by a tick here
   var make = null, world = null; // the 3D knight: createWorld once its script has run, and the world made with it
 
   // ---- the simple knight: at once, and for good where 3D can't run ----
@@ -145,9 +145,9 @@
   // ---- the 3D knight (frontend/src/knightWorld.ts), from the script after this one, if there is one ----
 
   function worldState() {
-    var knight = state.knight, won = knight.celebrate && WON[knight.celebrate.kind] ? knight.celebrate.kind : null;
+    var knight = state.knight, won = toPlay();
     return {level: (state.hero && state.hero.level) || 1, fire: FIRE[knight.fire] ? knight.fire : "steady",
-            act: over[won] ? null : won, event: won || undefined, still: calm || !onScreen || document.hidden};
+            act: won ? won.kind : null, event: won ? won.event : undefined, still: calm || !onScreen || document.hidden};
   }
   function enter() {                                            // once there is both a world to make and a knight to show
     if (world || !make || !state || !state.knight || scene.hidden) { return; }
@@ -173,16 +173,24 @@
 
   // The word and the XP over the scene, for as long as he celebrates: once for each thing won, from the start
   // again when the card was away (he starts again too) or the 3D knight has just come in.
+  function toPlay() {
+    var won = state && state.knight && state.knight.celebrate;
+    return won && WON[won.kind] && !over[won.event] ? won : null;
+  }
   function celebrate(again) {
-    var won = state && state.knight && state.knight.celebrate, kind = won && WON[won.kind] ? won.kind : null;
-    if (!kind || over[kind] || scene.hidden || !onScreen || document.hidden) { return hush(); }
-    if (kind !== showing || again) {
+    var won = toPlay();
+    if (!won || scene.hidden || !onScreen || document.hidden) { return hush(); }
+    if (won.event !== showing || again) {
       hush();
-      showing = kind;
-      $("won").textContent = WON[kind][0];
-      $("won").className = kind;
+      showing = won.event;
+      $("won").textContent = WON[won.kind][0];
+      $("won").className = won.kind;
       $("won").hidden = false;
-      timer = setTimeout(function () { over[kind] = true; refresh(); }, WON[kind][1]);
+      timer = setTimeout(function () {
+        over[won.event] = true;
+        if (state.day.cleared) { over["day:" + state.day.day] = true; } // a boss settles the day with it
+        refresh();
+      }, WON[won.kind][1]);
     }
     if (won.xp && $("xp").hidden) { $("xp").textContent = "+" + won.xp + " XP"; $("xp").hidden = false; }
   }
@@ -297,22 +305,27 @@
   }
   // What the server does with it, at once: the quest is done, and with the last one the day is cleared.
   function settle(id) {
+    var fallen = (state.bosses || []).filter(function (boss) { return boss.task_id === id; })[0];
     var day = state.day, counted = day.quests.filter(function (q) { return q.kind === "quest"; });
     day.quests.forEach(function (q) { if (q.task_id === id) { q.outcome = "done"; } });
-    if (day.day <= localDay() && counted.length && counted.every(function (q) { return q.outcome === "done"; })) {
+    if (!day.cleared && day.planned !== false && day.day <= localDay() && counted.length && counted.every(function (q) { return q.outcome === "done"; })) {
       day.verdict = "cleared";
       day.cleared = true;
-      state.knight.celebrate = {kind: "day", xp: 0}; // the XP comes with the next get_game
+      mine = {kind: "day", event: "day:" + day.day, xp: 0}; // the XP comes with the next get_game
+      if (state.knight.fire === "embers") { state.knight.fire = "steady"; }
     }
+    if (fallen) { mine = {kind: "boss", event: "boss:" + fallen.id, xp: 0}; }
+    if (mine && !over[mine.event]) { state.knight.celebrate = mine; }
   }
   // The level, the bosses and whatever changed elsewhere. Only the last one asked for counts, and only for this card's day.
   function reload() {
-    var mine = ++asked;
+    var asking = ++asked;
     callTool("get_game", {today: localDay()}, function (result) {
       var data = result && read(result);
-      if (mine !== asked || Object.keys(busy).length || !data || !data.knight || !data.day || data.day.day !== state.day.day) { return; }
+      if (asking !== asked || Object.keys(busy).length || !data || !data.knight || !data.day || data.day.day !== state.day.day) { return; }
       // A boss from earlier today is what the server names first: it doesn't cut the day short.
-      if (showing === "day" && over.boss) { data.knight.celebrate = state.knight.celebrate; }
+      var won = data.knight.celebrate;
+      if (won && won.kind === "boss" && over[won.event] && mine && !over[mine.event]) { data.knight.celebrate = mine; }
       state = data;
       redraw();
     });

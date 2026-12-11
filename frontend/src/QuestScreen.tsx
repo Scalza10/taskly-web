@@ -42,7 +42,7 @@ export function QuestScreen({ game, lists, local, enqueue }: Props) {
   const areaOf = (id: string | null) => game.areas.find((a) => a.id === id);
   const trackers = game.trackers.filter((t) => !t.archived);
 
-  const knight = <KnightScene game={game} />;
+  const knight = <KnightScene game={game} covered={!!dialogTask} />;
   const day = <DayPanel game={game} tasks={tasks} lists={lists} enqueue={enqueue} />;
   const bosses = game.bosses.length > 0 && (
     <section className="card quest-card" aria-labelledby="quest-bosses">

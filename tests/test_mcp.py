@@ -787,7 +787,7 @@ def test_planning_and_closing_a_day_answer_with_what_the_card_draws(client, toke
     call(client, token, "complete_task", task_id=planned["quests"][0]["task_id"], today=DAY)
     closed = call(client, token, "close_day", today=DAY)
     assert closed["cleared"] and closed["card"]["knight"]["pose"] == "victory"
-    assert closed["card"]["knight"]["celebrate"] == {"kind": "day", "xp": 15}
+    assert closed["card"]["knight"]["celebrate"] == {"kind": "day", "event": f"day:{DAY}", "xp": 15}
 
 
 def test_the_card_of_another_day_poses_for_that_day(client, token):

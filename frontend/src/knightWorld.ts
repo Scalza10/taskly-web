@@ -21,8 +21,8 @@ export type World = { update(state: WorldState): void; dispose(): void };
 
 const BOOST: Record<Pose, number> = { rest: 1, cheer: 1.15, stand: 1, victory: 1.4 };
 const TARGET = new Vector3(-0.25, 1.05, 0);
-// The fire barely moves its light, so its shadows (six faces of a cube) are redrawn every few frames only.
-const SHADOW_EVERY = 3;
+// The fire barely moves its light, so its shadows (six faces of a cube) are redrawn about 20 times a second only.
+const SHADOW_S = 0.045; // every third frame at 60 Hz
 
 export function createWorld(canvas: HTMLCanvasElement, initial: WorldState): World {
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "low-power" }); // throws without WebGL
@@ -59,7 +59,7 @@ function worldOn(renderer: WebGLRenderer, canvas: HTMLCanvasElement, initial: Wo
   let pose: Pose = "rest";
   let poseAt = 0;
   let last: number | undefined;
-  let frames = 0;
+  let shadowsAt = -1;
   let looping = false;
   let disposed = false;
 
@@ -115,7 +115,10 @@ function worldOn(renderer: WebGLRenderer, canvas: HTMLCanvasElement, initial: Wo
     const distance = 7.4 + (state.still ? 0 : Math.sin((clock * Math.PI * 2) / 30) * 0.25);
     camera.position.set(TARGET.x + Math.sin(angle) * distance, 2.15, TARGET.z + Math.cos(angle) * distance);
     camera.lookAt(TARGET);
-    if (state.still || frames++ % SHADOW_EVERY === 0) renderer.shadowMap.needsUpdate = true;
+    if (state.still || clock - shadowsAt >= SHADOW_S) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowsAt = clock;
+    }
     renderer.render(camp.scene, camera);
   };
 

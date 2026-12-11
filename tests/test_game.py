@@ -758,15 +758,29 @@ def test_the_knight_celebrates_a_cleared_day_and_a_boss_before_it(conn, uid):
     work = game.set_area(conn, uid, "Work")["id"]
     t = _task(conn, uid, "a", True)
     game.plan(conn, uid, D, [{"task_id": t, "area_id": work}], [])
-    assert game.state(conn, uid, D)["knight"]["celebrate"] == {"kind": "day", "xp": 15}
+    assert game.state(conn, uid, D)["knight"]["celebrate"] == {"kind": "day", "event": f"day:{D}", "xp": 15}
     boss = _boss_task(conn, uid, steps=2)
-    game.start_boss(conn, uid, boss, "Work", D)
+    first = game.start_boss(conn, uid, boss, "Work", D)["id"]
     for step in range(2):
         tasks.update_task(conn, boss["id"], uid, check=(f"c{step}", True))
     conn.execute("UPDATE xp_ledger SET day = ? WHERE source = 'boss'", (D,))  # paid on the real today
     conn.commit()
     knight = game.state(conn, uid, D)["knight"]
-    assert (knight["celebrate"], knight["fire"], knight["pose"]) == ({"kind": "boss", "xp": 30}, "roaring", "victory")
+    assert knight["celebrate"] == {"kind": "boss", "event": f"boss:{first}", "xp": 30}
+    assert (knight["fire"], knight["pose"]) == ("roaring", "victory")
+    # A second boss the same day is its own event, with its own XP.
+    other = _boss_task(conn, uid, "Another", steps=1)
+    second = game.start_boss(conn, uid, other, "Work", D)["id"]
+    tasks.update_task(conn, other["id"], uid, status="done")
+    conn.execute("UPDATE xp_ledger SET day = ? WHERE source = 'boss'", (D,))
+    conn.commit()
+    assert game.state(conn, uid, D)["knight"]["celebrate"] == {"kind": "boss", "event": f"boss:{second}", "xp": 25}
+
+
+def test_a_day_says_whether_it_was_planned(conn, uid):
+    assert game.state(conn, uid, D)["day"]["planned"] is False
+    game.plan(conn, uid, D, [{"task_id": _task(conn, uid, "a"), "area_id": None}], [])
+    assert game.state(conn, uid, D)["day"]["planned"] is True
 
 
 def test_the_fire_burns_low_after_a_broken_streak(conn, uid):
