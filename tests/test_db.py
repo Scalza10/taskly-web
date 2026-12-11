@@ -2,6 +2,8 @@ import re
 import sqlite3
 from contextlib import closing
 
+import pytest
+
 from taskly import db
 
 
@@ -381,7 +383,7 @@ def test_migration_13_adds_when_a_day_was_planned(tmp_path, monkeypatch):
             INSERT INTO days (user_id, day) VALUES (1, '2026-12-10');
         """)
 
-    assert db.migrate(path) == len(db.MIGRATIONS) == 13
+    assert db.migrate(path) == len(db.MIGRATIONS)
 
     assert rows(path, "SELECT day, planned_at FROM days") == [{"day": "2026-12-10", "planned_at": None}]
 
@@ -402,3 +404,26 @@ def test_deleting_a_quests_task_keeps_the_record(tmp_path):
         conn.execute("DELETE FROM lists WHERE id = 'l1'")
     assert rows(path, "SELECT task_id FROM day_quests") == [{"task_id": None}]
     assert rows(path, "SELECT task_id FROM bosses") == [{"task_id": None}]
+
+
+def test_migration_14_lets_an_encounter_have_no_link_and_keeps_the_old_ones(tmp_path, monkeypatch):
+    path = str(tmp_path / "taskly.db")
+    migrate_to(path, 13, monkeypatch)
+    insert = "INSERT INTO encounters (id, user_id, day, title, url, kind, feedback) VALUES (?, 1, '2026-12-10', ?, ?, 'explore', ?)"
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO users (username, password_hash) VALUES ('maria', 'x')")
+        conn.execute(insert, ("e1", "Read", "https://example.com", 1))
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(insert, ("e2", "Walk", "", None))
+
+    assert db.migrate(path) == len(db.MIGRATIONS) == 14
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        assert conn.execute("SELECT id, title, url, state, feedback FROM encounters").fetchall() == [("e1", "Read", "https://example.com", "offered", 1)]
+        conn.execute(insert, ("e2", "Walk", "", None))
+        for bad in ("javascript:alert(1)", "example.com"):
+            with pytest.raises(sqlite3.IntegrityError):
+                conn.execute(insert, ("e3", "Bad", bad, None))
+        assert conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'encounters_user_day'").fetchone()
+        conn.execute("DELETE FROM users")
+        assert conn.execute("SELECT COUNT(*) FROM encounters").fetchone()[0] == 0  # they still go with their user

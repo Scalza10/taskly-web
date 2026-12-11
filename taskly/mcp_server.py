@@ -586,16 +586,12 @@ def build(settings: Settings) -> MCPServer:
             def run():
                 now = game.today_for(conn, user["id"], today)
                 the_day = day or now
-                before = {r.task_id: _my_task(conn, user["id"], r.task_id) for r in moved}
-                was_open = not game.day_of(conn, user["id"], the_day)["closed"]
+                for r in moved:
+                    _my_task(conn, user["id"], r.task_id)
                 amounts = [{"tracker_id": game.find_tracker(conn, user["id"], t.tracker)["id"], "amount": t.amount}
                            for t in trackers or []]
-                result = game.close_day(conn, user["id"], the_day, [r.model_dump() for r in resolutions or []],
-                                        summary, "user", amounts)
-                for r in moved if was_open else []:  # a day closed before moves nothing
-                    task = before[r.task_id]
-                    tasks.update_task(conn, task["id"], user["id"], due_date=r.date,
-                                      due_time=task["due_time"], due_zone=task["due_zone"])
+                result = game.close_and_move(conn, user["id"], the_day, [r.model_dump() for r in resolutions or []],
+                                             summary, amounts)
                 return {**result, "card": game.card(conn, user["id"], result, now)}
             return _game_call(run)
 

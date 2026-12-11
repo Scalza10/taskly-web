@@ -250,6 +250,26 @@ MIGRATIONS = [
     """
     ALTER TABLE days ADD COLUMN planned_at TEXT;
     """,
+    # 14: an encounter the user writes on the page needs no link: url may be ''. SQLite can't change a CHECK, so
+    # the table is made again; nothing refers to it.
+    """
+    CREATE TABLE encounters_new (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day TEXT NOT NULL CHECK (date(day) IS day), area_id TEXT REFERENCES areas(id),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+        url TEXT NOT NULL CHECK (url = '' OR url GLOB 'http://*' OR url GLOB 'https://*'),
+        kind TEXT NOT NULL CHECK (kind IN ('advance', 'explore')),
+        minutes INTEGER NOT NULL DEFAULT 20 CHECK (minutes BETWEEN 1 AND 30), why TEXT CHECK (why IS NULL OR why <> ''),
+        state TEXT NOT NULL DEFAULT 'offered' CHECK (state IN ('offered', 'taken', 'done', 'skipped', 'expired')),
+        feedback INTEGER CHECK (feedback IS NULL OR feedback IN (-1, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
+    INSERT INTO encounters_new (id, user_id, day, area_id, title, url, kind, minutes, why, state, feedback, created_at, updated_at)
+        SELECT id, user_id, day, area_id, title, url, kind, minutes, why, state, feedback, created_at, updated_at
+        FROM encounters ORDER BY rowid;
+    DROP TABLE encounters;
+    ALTER TABLE encounters_new RENAME TO encounters;
+    CREATE INDEX encounters_user_day ON encounters(user_id, day);
+    """,
 ]
 
 

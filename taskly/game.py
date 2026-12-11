@@ -223,6 +223,30 @@ def set_area(conn: sqlite3.Connection, user_id: int, name: str, *, emoji: str | 
     return _area_dict(conn.execute("SELECT * FROM areas WHERE id = ?", (area_id,)).fetchone())
 
 
+def add_area(conn: sqlite3.Connection, user_id: int, name: str, *, emoji: str | None = None, tone: str | None = None) -> dict:
+    """The page's "new area": a name in use is refused (set_area would change that area), a removed one's comes
+    back with its levels."""
+    row = _area_row(conn, user_id, name.strip())
+    if row is not None and row["archived_at"] is None:
+        raise Conflict(f"There is already an area named {row['name']!r}")
+    if row is not None:
+        return set_area(conn, user_id, row["id"], emoji=emoji, tone=tone, new_name=name, archived=False)
+    return set_area(conn, user_id, name, emoji=emoji, tone=tone)
+
+
+def change_area(conn: sqlite3.Connection, user_id: int, area_id: str, *, name: str | None = None, emoji: str | None = None,
+                tone: str | None = None, archived: bool | None = None) -> dict:
+    """The page's change or removal of an area, by id. One with an active boss isn't removed: the boss would
+    be left without it."""
+    find_area(conn, user_id, area_id)  # set_area would make an area it doesn't find
+    if archived:
+        boss = conn.execute("SELECT title FROM bosses WHERE user_id = ? AND area_id = ? AND status = 'active'",
+                            (user_id, area_id)).fetchone()
+        if boss is not None:
+            raise Conflict(f"Its boss {boss['title']!r} is still active: defeat or retire it first")
+    return set_area(conn, user_id, area_id, emoji=emoji, tone=tone, new_name=name, archived=archived)
+
+
 def _stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -256,7 +280,9 @@ def find_tracker(conn: sqlite3.Connection, user_id: int, ref: str) -> dict:
 
 def set_tracker(conn: sqlite3.Connection, user_id: int, name: str, *, area: str | None = None, unit: str | None = None,
                 direction: str | None = None, target: int | None = None, period: str | None = None,
-                week_days: int | None = None, new_name: str | None = None, archived: bool | None = None) -> dict:
+                week_days: int | None = None, new_name: str | None = None, archived: bool | None = None,
+                no_area: bool = False) -> dict:
+    """area "" or None keeps the tracker's area; no_area=True (the page) takes it away."""
     name = name.strip()
     row = _tracker_row(conn, user_id, name)
     if row is None:
@@ -269,8 +295,8 @@ def set_tracker(conn: sqlite3.Connection, user_id: int, name: str, *, area: str 
     for label, value in (("name", name), ("new_name", new_name)):
         if value is not None and not 1 <= len(value.strip()) <= 60:
             raise GameError(f"tracker {label} must be 1 to 60 characters")
-    area_id = row["area_id"] if row else None
-    if area:  # "" or None keeps; an area is never detached here
+    area_id = row["area_id"] if row and not no_area else None
+    if area:
         area_id = _area_row_or_raise(conn, user_id, area)["id"]
     cur = row or {"unit": None, "direction": None, "target": None, "period": None, "week_days": None, "archived_at": None}
     unit = unit or cur["unit"]
@@ -308,6 +334,16 @@ def set_tracker(conn: sqlite3.Connection, user_id: int, name: str, *, area: str 
     except sqlite3.IntegrityError:
         raise Conflict(f"There is already a tracker named {(new_name or name)!r}") from None
     return _tracker_dict(conn, conn.execute("SELECT * FROM trackers WHERE id = ?", (tracker_id,)).fetchone())
+
+
+def add_tracker(conn: sqlite3.Connection, user_id: int, name: str, **fields) -> dict:
+    """The page's "new tracker": a name in use is refused, a removed one's comes back with its logs."""
+    row = _tracker_row(conn, user_id, name.strip())
+    if row is not None and row["archived_at"] is None:
+        raise Conflict(f"There is already a tracker named {row['name']!r}")
+    if row is not None:
+        return set_tracker(conn, user_id, row["id"], new_name=name, archived=False, no_area=not fields.get("area"), **fields)
+    return set_tracker(conn, user_id, name, **fields)
 
 
 def _area_row_or_raise(conn, user_id: int, ref: str):
@@ -516,11 +552,19 @@ def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remo
     return day_of(conn, user_id, day)
 
 
-def add_quest(conn: sqlite3.Connection, user_id: int, day: str, task_id: str) -> dict:
-    """The page's "add to today's quests". On the day already (a resend, or a quest decided since): no change."""
-    if _planned(conn, user_id, day, task_id):
-        return day_of(conn, user_id, day)
-    return plan(conn, user_id, day, [{"task_id": task_id}], [])
+def add_quest(conn: sqlite3.Connection, user_id: int, day: str, task_id: str, area_id=KEEP) -> dict:
+    """The page's "add to today's quests". On the day already (a resend, or a quest decided since): no change,
+    except that an area_id given (None: no area) becomes the quest's while the day is neither cleared, which
+    paid the areas, nor closed."""
+    if not _planned(conn, user_id, day, task_id):
+        return plan(conn, user_id, day, [{"task_id": task_id, "area_id": None if area_id is KEEP else area_id}], [])
+    if area_id is not KEEP:
+        area = find_area(conn, user_id, area_id)["id"] if area_id else None
+        with conn:
+            conn.execute("""UPDATE day_quests SET area_id = ? WHERE task_id = ? AND day_id IN
+                            (SELECT id FROM days WHERE user_id = ? AND day = ? AND cleared_at IS NULL AND closed_at IS NULL)""",
+                         (area, task_id, user_id, day))
+    return day_of(conn, user_id, day)
 
 
 def remove_quest(conn: sqlite3.Connection, user_id: int, day: str, task_id: str) -> dict:
@@ -617,6 +661,24 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
                      (closed_by, summary, drow["id"]))
         _settle_trackers(conn, user_id, day, today)
     return {**day_of(conn, user_id, day), "xp_today": _xp_today(conn, user_id, day)}
+
+
+def close_and_move(conn: sqlite3.Connection, user_id: int, day: str, resolutions: list[dict], summary: str | None,
+                   tracker_amounts: list[dict]) -> dict:
+    """The user's close_day, for the page and the agents: a rescheduled quest's task also gets the new due date,
+    keeping its time. The caller has checked that the user may change those tasks. A day closed before moves nothing."""
+    from taskly import tasks  # imported here to avoid a cycle
+    moved = [r for r in resolutions if r["outcome"] == "reschedule"]
+    if any(not r.get("date") for r in moved):
+        raise GameError("reschedule needs a date, YYYY-MM-DD.")
+    before = {r["task_id"]: tasks.get_task(conn, r["task_id"]) for r in moved}
+    was_open = not day_of(conn, user_id, day)["closed"]
+    result = close_day(conn, user_id, day, resolutions, summary, "user", tracker_amounts)
+    for r in moved if was_open else []:
+        task = before[r["task_id"]]
+        if task is not None:
+            tasks.update_task(conn, task["id"], user_id, due_date=r["date"], due_time=task["due_time"], due_zone=task["due_zone"])
+    return result
 
 
 def _settle_trackers(conn: sqlite3.Connection, user_id: int, day: str, today: str) -> None:
@@ -761,7 +823,9 @@ def _encounter_dict(row) -> dict:
             "feedback": row["feedback"]}
 
 
-def offer_encounters(conn: sqlite3.Connection, user_id: int, day: str, items: list[dict]) -> list[dict]:
+def offer_encounters(conn: sqlite3.Connection, user_id: int, day: str, items: list[dict], *,
+                     link_needed: bool = True) -> list[dict]:
+    """link_needed=False: the user's own, written on the page, may have no link (url "")."""
     _check_day(day)
     limit = min(profile(conn, user_id)["settings"].get("encounters_per_day", 2), game_rules.ENCOUNTERS_PER_DAY_MAX)
     rows = []
@@ -772,7 +836,9 @@ def offer_encounters(conn: sqlite3.Connection, user_id: int, day: str, items: li
         why, minutes, area_ref = item.get("why"), item.get("minutes", 20), item.get("area_id")
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200:
             raise GameError("an encounter title must be 1 to 200 characters")
-        if not isinstance(url, str) or not url.startswith(("http://", "https://")) or url != url.strip() or len(url) > 2000:
+        if not link_needed and url == "":
+            pass
+        elif not isinstance(url, str) or not url.startswith(("http://", "https://")) or url != url.strip() or len(url) > 2000:
             raise GameError("an encounter url must be a web link (http or https)")
         if kind not in _ENCOUNTER_KINDS:
             raise GameError("an encounter kind must be advance or explore")
