@@ -1,0 +1,143 @@
+from contextlib import closing
+from uuid import uuid4
+
+import pytest
+
+from conftest import add_user
+from taskly import db, game
+
+DAY = "2026-12-10"
+
+
+@pytest.fixture
+def uid(client, conn):
+    return conn.execute("SELECT id FROM users WHERE username = 'maria'").fetchone()["id"]
+
+
+@pytest.fixture
+def tracker(uid, conn):
+    return game.set_tracker(conn, uid, "Water", unit="count", direction="at_least", target=8, period="day")["id"]
+
+
+def log(client, tracker_id, **body):
+    return client.post(f"/api/trackers/{tracker_id}/logs", json={"id": str(uuid4()), "amount": 2, "day": DAY, **body})
+
+
+def test_game_needs_a_login(anon):
+    assert anon.get("/api/game").status_code == 401
+    assert anon.post(f"/api/trackers/{uuid4()}/logs", json={}).status_code == 401
+    assert anon.patch(f"/api/encounters/{uuid4()}", json={}).status_code == 401
+    assert anon.patch("/api/game/settings", json={}).status_code == 401
+
+
+def test_game_answers_the_state(client, tracker):
+    body = client.get("/api/game", params={"today": DAY}).json()
+    assert body["hero"]["level"] == 1
+    assert [t["name"] for t in body["trackers"]] == ["Water"]
+    assert client.get("/api/game").status_code == 200  # today from the profile
+    assert client.get("/api/game", params={"today": "2026-02-30"}).status_code == 422
+
+
+def test_a_log_is_201_then_200_on_retry(client, tracker):
+    same = {"id": str(uuid4())}
+    first = log(client, tracker, **same)
+    assert first.status_code == 201 and first.json()["created"] is True and first.json()["day_total"] == 2
+    again = log(client, tracker, **same)
+    assert again.status_code == 200 and again.json()["created"] is False and again.json()["day_total"] == 2
+
+
+def test_an_archived_tracker_still_takes_logs(client, tracker, conn, uid):
+    game.set_tracker(conn, uid, "Water", archived=True)
+    assert log(client, tracker).status_code == 201
+
+
+def test_the_same_log_id_on_another_tracker_is_409(client, tracker, conn, uid):
+    other = game.set_tracker(conn, uid, "Pages", unit="pages", direction="at_least", target=5, period="day")["id"]
+    same = {"id": str(uuid4())}
+    assert log(client, tracker, **same).status_code == 201
+    assert log(client, other, **same).status_code == 409
+
+
+def test_someone_elses_tracker_is_404(client, tracker, settings):
+    add_user(settings, "joe")
+    with closing(db.connect(settings.db_path)) as conn:
+        joe = conn.execute("SELECT id FROM users WHERE username = 'joe'").fetchone()["id"]
+        theirs = game.set_tracker(conn, joe, "Run", unit="minutes", direction="at_least", target=5, period="week")["id"]
+    assert log(client, theirs).status_code == 404
+    assert log(client, uuid4()).status_code == 404
+
+
+@pytest.mark.parametrize("body", [
+    {"amount": 0}, {"amount": 100001}, {"amount": -100001}, {"amount": "lots"}, {"amount": 1.5}, {"amount": True},
+    {"amount": 10**30}, {"day": "2026-02-30"}, {"day": "tomorrow"}, {"id": "nope"}, {"id": None}, {"day": None},
+])
+def test_a_bad_log_body_is_422(client, tracker, body):
+    assert log(client, tracker, **body).status_code == 422
+
+
+def test_odd_log_requests_are_not_5xx(client, tracker):
+    assert client.post("/api/trackers/not-a-uuid/logs", json={"id": str(uuid4()), "amount": 1, "day": DAY}).status_code == 422
+    assert client.post(f"/api/trackers/{tracker}/logs", json=[1]).status_code == 422
+    assert client.post(f"/api/trackers/{tracker}/logs", content=b"{", headers={"content-type": "application/json"}).status_code == 422
+
+
+@pytest.fixture
+def encounter(conn, uid):
+    return game.offer_encounters(conn, uid, DAY, [{"title": "Read", "url": "https://example.com/a", "kind": "advance",
+                                                   "minutes": 10}])[0]["id"]
+
+
+def test_encounter_patch_keeps_what_is_left_out(client, encounter):
+    first = client.patch(f"/api/encounters/{encounter}", json={"state": "taken", "feedback": 1})
+    assert first.status_code == 200 and first.json()["state"] == "taken" and first.json()["feedback"] == 1
+    kept = client.patch(f"/api/encounters/{encounter}", json={"state": "done"}).json()
+    assert kept["state"] == "done" and kept["feedback"] == 1 and kept["xp"] > 0
+    kept = client.patch(f"/api/encounters/{encounter}", json={"feedback": -1}).json()
+    assert kept["state"] == "done" and kept["feedback"] == -1
+    cleared = client.patch(f"/api/encounters/{encounter}", json={"feedback": None}).json()
+    assert cleared["state"] == "done" and cleared["feedback"] is None
+    assert client.patch(f"/api/encounters/{encounter}", json={}).json()["state"] == "done"
+
+
+def test_a_bad_encounter_patch_is_404_or_422(client, encounter):
+    assert client.patch(f"/api/encounters/{uuid4()}", json={"state": "done"}).status_code == 404
+    assert client.patch(f"/api/encounters/{encounter}", json={"state": "expired"}).status_code == 422
+    assert client.patch(f"/api/encounters/{encounter}", json={"state": "offered"}).status_code == 422
+    assert client.patch(f"/api/encounters/{encounter}", json={"feedback": 0}).status_code == 422
+    assert client.patch(f"/api/encounters/{encounter}", json={"feedback": True}).status_code == 422
+    assert client.patch("/api/encounters/nope", json={}).status_code == 422
+    client.patch(f"/api/encounters/{encounter}", json={"state": "done"})
+    assert client.patch(f"/api/encounters/{encounter}", json={"state": "taken"}).status_code == 422
+
+
+def test_settings_change_and_return_the_profile(client):
+    r = client.patch("/api/game/settings", json={"time_zone": "Europe/Paris", "daily_quest_count": 4,
+                                                  "settings": {"nudges": "off"}})
+    assert r.status_code == 200
+    assert r.json() == {"time_zone": "Europe/Paris", "daily_quest_count": 4, "settings": {"nudges": "off"}}
+    assert client.patch("/api/game/settings", json={}).json()["daily_quest_count"] == 4
+
+
+@pytest.mark.parametrize("body", [
+    {"time_zone": "Mars/Base"}, {"time_zone": 5}, {"daily_quest_count": 0}, {"daily_quest_count": 11},
+    {"daily_quest_count": "x"}, {"settings": {"nudges": "loud"}}, {"settings": {"bogus": 1}}, {"settings": []},
+    {"settings": {"rewards": "x"}}, {"claim_reward": 5}, {"claim_reward": "nothing"},
+])
+def test_bad_settings_are_never_5xx(client, body):
+    assert client.patch("/api/game/settings", json=body).status_code in (404, 409, 422)
+    assert client.patch("/api/game/settings", json=body).status_code != 500
+
+
+def test_a_reward_is_claimed_only_when_unlocked(client):
+    rewards = [{"id": "r1", "level": 2, "area": None, "text": "Cake", "claimed_on": None}]
+    assert client.patch("/api/game/settings", json={"settings": {"rewards": rewards}}).status_code == 200
+    assert client.patch("/api/game/settings", json={"claim_reward": "Cake"}).status_code == 422  # still level 1
+    assert client.get("/api/game").json()["hero"]["level"] == 1
+
+
+def test_cross_site_writes_are_refused(client, tracker, encounter):
+    evil = {"Origin": "https://evil.example"}
+    assert client.post(f"/api/trackers/{tracker}/logs", json={"id": str(uuid4()), "amount": 1, "day": DAY},
+                       headers=evil).status_code == 403
+    assert client.patch(f"/api/encounters/{encounter}", json={"state": "done"}, headers=evil).status_code == 403
+    assert client.patch("/api/game/settings", json={"daily_quest_count": 5}, headers=evil).status_code == 403

@@ -7,7 +7,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, db, mcp_server, oauth_routes, routes
+from . import auth, db, game_routes, mcp_server, oauth_routes, routes
 from .settings import Settings
 
 # On Windows, mimetypes reads .js from the registry, which can say text/plain;
@@ -37,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RequestValidationError, invalid_request)
     auth.install(app)
     app.include_router(routes.router)
+    app.include_router(game_routes.router)
     app.include_router(oauth_routes.router)
     # A route, not a mount: exactly /mcp, the address agents are given (a mount would redirect to /mcp/).
     app.add_route(oauth_routes.MCP_PATH, mcp_server.Guard(agents, settings))
