@@ -308,7 +308,7 @@ The Quest tools (they join the lists' tools above; the same sign-in, and they wo
 | `update_game_settings` | Changes the time zone, quests a day, nudges, quiet hours, season, rest days, encounters a day, debrief time and rewards, or claims an unlocked reward. Claude calls it only after you approved |
 
 "Today" is the day in your game time zone (`update_game_settings`); `get_game`, `plan_day`, `close_day`, `log_tracker`, `offer_encounters` and `start_boss` also take
-`today`, your date, as the task tools do; `plan_day` and `close_day` also take `day`. The tables are `game_profiles`, `areas`, `days`,
+`today`, your date, as the task tools do (one more than a day ahead of UTC's date is refused, so a wrong clock or year can't close your real days); `plan_day` and `close_day` also take `day`. The tables are `game_profiles`, `areas`, `days`,
 `day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12; schema 13 adds `days.planned_at`).
 
 ### The Quest tab

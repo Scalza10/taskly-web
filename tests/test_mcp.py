@@ -516,6 +516,24 @@ def test_a_day_planned_and_finished_through_tools_is_cleared(client, token):
     assert game["day"]["verdict"] == "cleared" and game["hero"]["xp"] == 10
 
 
+def test_get_game_refuses_a_today_more_than_a_day_ahead(client, token, conn, monkeypatch):
+    from datetime import datetime, timezone
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 10, 12, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(game, "datetime", Fixed)
+    maria = _maria(conn)
+    for day in ("2026-12-08", "2026-12-09", DAY):
+        game.day_of(conn, maria, day)
+    error = call(client, token, "get_game", today="2026-12-12")
+    assert isinstance(error, str) and "ahead" in error
+    assert conn.execute("SELECT COUNT(*) FROM days WHERE closed_at IS NOT NULL").fetchone()[0] == 0
+    assert call(client, token, "get_game", today="2026-12-11")["today"] == "2026-12-11"
+
+
 def test_plan_day_refuses_what_is_not_the_users(client, token):
     assert "No such task" in call(client, token, "plan_day", today=DAY, add=[{"task_id": str(uuid.uuid4())}])
     assert "task_id" in call(client, token, "plan_day", today=DAY, add=[{"title": "x"}])

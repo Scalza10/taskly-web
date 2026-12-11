@@ -1,4 +1,5 @@
 from contextlib import closing
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -37,6 +38,32 @@ def test_game_answers_the_state(client, tracker):
     assert client.get("/api/game").status_code == 200  # today from the profile
     assert client.get("/api/game", params={"today": "2026-02-30"}).status_code == 422
     assert client.get("/api/game", params={"today": "9999-12-31"}).status_code == 422
+
+
+def _clock(monkeypatch, moment=datetime(2026, 12, 10, 12, tzinfo=timezone.utc)):
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz)
+
+    monkeypatch.setattr(game, "datetime", Fixed)
+
+
+def test_a_today_more_than_a_day_ahead_is_refused_and_closes_nothing(client, conn, uid, monkeypatch):
+    # A device with a wrong clock, or an agent with the wrong year, must not auto-close the real days.
+    _clock(monkeypatch)
+    for day in ("2026-12-08", "2026-12-09", DAY):
+        game.day_of(conn, uid, day)
+    open_days = "SELECT day FROM days WHERE closed_at IS NULL ORDER BY day"
+    for ahead in ("2026-12-12", "2027-12-10"):
+        r = client.get("/api/game", params={"today": ahead})
+        assert r.status_code == 422 and "ahead" in r.json()["detail"]
+        assert client.patch("/api/game/settings", json={"claim_reward": "x", "today": ahead}).status_code == 422
+    assert [r["day"] for r in conn.execute(open_days)] == ["2026-12-08", "2026-12-09", DAY]
+    # A day ahead is someone east of UTC: fine, and the server's today stays open.
+    assert client.get("/api/game", params={"today": "2026-12-11"}).json()["today"] == "2026-12-11"
+    assert [r["day"] for r in conn.execute(open_days)] == [DAY, "2026-12-11"]
+    assert client.get("/api/game", params={"today": "2020-01-01"}).status_code == 200  # the past is harmless
 
 
 def test_a_log_is_201_then_200_on_retry(client, tracker):

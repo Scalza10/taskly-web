@@ -100,8 +100,15 @@ def _stored_profile(conn: sqlite3.Connection, user_id: int) -> dict:
 
 
 def today_for(conn: sqlite3.Connection, user_id: int, given: str | None) -> str:
+    """The user's today: `given` (the caller's date), else today in the game's zone, else UTC's. A given
+    today more than a day ahead of UTC's date is refused: settling up to it would close the real days."""
     if given:
-        return _check_day(given)
+        _check_day(given)
+        utc_today = datetime.now(timezone.utc).date()
+        if given > (utc_today + timedelta(days=1)).isoformat():
+            raise GameError(f"today {given} is more than a day ahead of the server's date ({utc_today.isoformat()}): "
+                            "check the device's clock, or the year")
+        return given
     zone = profile(conn, user_id)["time_zone"]
     try:
         tz = zoneinfo.ZoneInfo(zone) if zone else timezone.utc
