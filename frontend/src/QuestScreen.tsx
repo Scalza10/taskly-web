@@ -10,6 +10,7 @@ import { CharacterSheet } from "./CharacterSheet";
 import { Empty } from "./Chrome";
 import { DayPanel } from "./DayPanel";
 import { Encounters } from "./Encounters";
+import { KnightScene } from "./KnightScene";
 import { StatusLine } from "./StatusLine";
 import { ChecklistDialog } from "./TaskChecklist";
 import { TrackerRow } from "./TrackerRow";
@@ -41,8 +42,7 @@ export function QuestScreen({ game, lists, local, enqueue }: Props) {
   const areaOf = (id: string | null) => game.areas.find((a) => a.id === id);
   const trackers = game.trackers.filter((t) => !t.archived);
 
-  // Task 17 mounts the knight at the campfire (KnightScene) in this slot.
-  const knight = <div className="knight-slot" data-slot="knight" aria-hidden="true"><span className="knight-ember pebble-a" /></div>;
+  const knight = <KnightScene game={game} now={now} />;
   const day = <DayPanel game={game} tasks={tasks} lists={lists} enqueue={enqueue} />;
   const bosses = game.bosses.length > 0 && (
     <section className="card quest-card" aria-labelledby="quest-bosses">

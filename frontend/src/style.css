@@ -721,7 +721,9 @@ button.clear-done { align-self: flex-start; }
 .quest-screen { gap: 16px; padding: 12px 20px 24px; }
 .quest-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
-/* The slot where Task 17 mounts the knight at the campfire (KnightScene); until then a quiet night and an ember. */
+/* The knight at the campfire (KnightScene): a 16:9 night with the three.js canvas, or the SVG fallback,
+   and a short caption under it. The night and the glow show while the scene loads. */
+.knight { display: flex; flex-direction: column; gap: 6px; margin: 0; }
 .knight-slot {
   position: relative;
   display: grid;
@@ -733,14 +735,8 @@ button.clear-done { align-self: flex-start; }
     radial-gradient(ellipse 45% 40% at 50% 95%, color-mix(in srgb, var(--quest-fire) 40%, transparent), transparent 70%),
     var(--quest-night);
 }
-.knight-ember {
-  width: 26px;
-  height: 20px;
-  margin-bottom: 9%;
-  background: var(--quest-fire);
-  opacity: 0.85;
-  box-shadow: 0 0 26px 8px color-mix(in srgb, var(--quest-fire) 45%, transparent);
-}
+.knight-canvas, .knight-fallback { display: block; width: 100%; height: 100%; }
+.knight-caption { font-size: 13px; color: var(--muted); text-align: center; }
 
 .quest-card { display: flex; flex-direction: column; gap: 12px; }
 .quest-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

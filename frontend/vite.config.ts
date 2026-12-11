@@ -39,7 +39,17 @@ export default defineConfig({
       },
     }),
   ],
-  build: { outDir: "../taskly/static", emptyOutDir: true },
+  build: {
+    outDir: "../taskly/static",
+    emptyOutDir: true,
+    // three (the Quest's knight, loaded lazily by KnightScene) is its own chunk, so the page's chunk
+    // stays small and three's file keeps its name between deploys unless three itself changes. Vite 8
+    // (Rolldown) dropped the object form of manualChunks; codeSplitting groups are its replacement.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "three", test: /[\\/]node_modules[\\/]three[\\/]/ }] } } },
+    // three's chunk is about 540 kB (134 kB gzipped), loaded only on the Quest tab; under 2 MiB, Workbox's
+    // default, so the service worker precaches it. The warning is meant for the page's own chunk.
+    chunkSizeWarningLimit: 600,
+  },
   server: {
     port: 5173,
     strictPort: true,
