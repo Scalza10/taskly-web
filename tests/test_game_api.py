@@ -137,6 +137,32 @@ def test_a_reward_is_claimed_only_when_unlocked(client):
     assert client.get("/api/game").json()["hero"]["level"] == 1
 
 
+def test_a_claim_settles_the_page_s_day_not_the_server_s(client, conn, uid):
+    # No time zone set, so the server's own today is UTC's: a day ahead on an evening west of UTC.
+    # The page sends its day, and the claim must settle that day: today's encounters stay, yesterday stays open.
+    page_day, yesterday = "2026-06-10", "2026-06-09"  # in the past, so the server's own today is always later
+    with conn:
+        conn.execute("INSERT INTO xp_ledger (user_id, area_id, source, source_key, xp, day) "
+                     "VALUES (?, NULL, 'day', 'test', 30, ?)", (uid, yesterday))  # level 2
+    game.day_of(conn, uid, yesterday)
+    offered = game.offer_encounters(conn, uid, page_day, [{"title": "Read", "url": "https://example.com/a",
+                                                           "kind": "advance", "minutes": 10}])[0]["id"]
+    rewards = [{"id": "r1", "level": 2, "area": None, "text": "Cake", "claimed_on": None}]
+    assert client.patch("/api/game/settings", json={"settings": {"rewards": rewards}}).status_code == 200
+
+    r = client.patch("/api/game/settings", json={"claim_reward": "r1", "today": page_day})
+    assert r.status_code == 200
+    assert r.json()["settings"]["rewards"][0]["claimed_on"] == page_day
+    assert conn.execute("SELECT state FROM encounters WHERE id = ?", (offered,)).fetchone()["state"] == "offered"
+    assert conn.execute("SELECT closed_at FROM days WHERE user_id = ? AND day = ?",
+                        (uid, yesterday)).fetchone()["closed_at"] is None
+
+
+def test_a_claim_s_today_must_be_a_day(client):
+    assert client.patch("/api/game/settings", json={"today": "tomorrow"}).status_code == 422
+    assert client.patch("/api/game/settings", json={"today": "2026-12-10"}).status_code == 200  # alone, it changes nothing
+
+
 def test_cross_site_writes_are_refused(client, tracker, encounter):
     evil = {"Origin": "https://evil.example"}
     assert client.post(f"/api/trackers/{tracker}/logs", json={"id": str(uuid4()), "amount": 1, "day": DAY},

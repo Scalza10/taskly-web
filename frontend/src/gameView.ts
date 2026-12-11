@@ -5,6 +5,7 @@ import { progress } from "./checklist";
 import { localDay } from "./due";
 import { dayVerdict, isoWeek, trackerDayHit } from "./gameRules";
 import type { QueuedChange, TaskChange } from "./store";
+import type { Connection } from "./view";
 
 const TRACKERS = "/api/trackers/";
 const ENCOUNTERS = "/api/encounters/";
@@ -19,6 +20,12 @@ export function trackerLog(trackerId: string, amount: number, now = new Date()):
 
 export function encounterChange(id: string, change: EncounterBody): TaskChange {
   return { method: "PATCH", path: `${ENCOUNTERS}${id}`, body: { ...change } };
+}
+
+// Whether the page should tell the server the device's time zone: only when the game has none (one set by an
+// agent or the user is never changed from here), only online, and only once per page load.
+export function needsZone(game: Game | undefined, connection: Connection, sent: boolean): boolean {
+  return !!game && game.time_zone === null && connection === "online" && !sent;
 }
 
 export function applyGameQueue(game: Game, queue: QueuedChange[], view: Snapshot): Game {

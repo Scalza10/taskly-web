@@ -22,13 +22,14 @@ export function TrackerRow({ tracker, debriefAt, now, enqueue }: Props) {
   }, [undoable]);
 
   function add() {
-    void enqueue(trackerLog(tracker.id, 1));
-    setUndoable(Date.now());
+    const at = new Date();
+    void enqueue(trackerLog(tracker.id, 1, at));
+    setUndoable(at.getTime());
   }
 
   function undo() {
     setUndoable(0);
-    void enqueue(trackerLog(tracker.id, -1));
+    void enqueue(trackerLog(tracker.id, -1, new Date(undoable))); // on the +1's day, even just past midnight
   }
 
   const met = tracker.period === "week" ? tracker.week_met : tracker.day_hit;

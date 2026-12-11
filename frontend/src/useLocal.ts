@@ -1,7 +1,12 @@
 // The device's copy for React: reloads after every sync pass and every local change,
 // and asks for a sync on page open, after changes, when back online, when visible, and every 30 s.
+// After a sync pass, if the game has no time zone yet, it tells the server the device's (once per page
+// load, straight through api.ts, errors ignored): the server's "today" is then the user's, not UTC's.
 import { useCallback, useEffect, useState } from "react";
+import { api } from "./api";
 import { store, sync } from "./device";
+import { deviceZone } from "./due";
+import { needsZone } from "./gameView";
 import type { QueuedChange, StoredGame, StoredSnapshot, TaskChange } from "./store";
 import type { SyncState } from "./sync";
 
@@ -9,6 +14,8 @@ export type Local = { stored: StoredSnapshot | undefined; game: StoredGame | und
 export type Enqueue = (change: TaskChange) => Promise<void>;
 
 const EVERY = 30_000;
+
+let zoneSent = false; // once per page load, whatever the answer
 
 export function useLocal(): { local: Local | null; enqueue: Enqueue } {
   const [local, setLocal] = useState<Local | null>(null);
@@ -18,10 +25,15 @@ export function useLocal(): { local: Local | null; enqueue: Enqueue } {
     // Another person's game is dropped, as prepareForUser does for the snapshot.
     const mine = game && stored && game.me.toLowerCase() === stored.data.me.toLowerCase() ? game : undefined;
     setLocal({ stored, game: mine, queue, sync: { ...sync.state, notes: [...sync.state.notes] } });
+    return mine;
   }, []);
 
   useEffect(() => {
-    const unsubscribe = sync.subscribe(() => void reload());
+    const unsubscribe = sync.subscribe(() => void reload().then((game) => {
+      if (!needsZone(game?.data, sync.state.connection, zoneSent)) return;
+      zoneSent = true;
+      api("PATCH", "/api/game/settings", { time_zone: deviceZone() }).catch(() => {}); // the next sync brings it
+    }));
     const poke = () => {
       if (document.visibilityState === "visible") void sync.request();
     };

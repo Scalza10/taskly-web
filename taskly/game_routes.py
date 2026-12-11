@@ -57,6 +57,9 @@ class SettingsPatch(BaseModel):
     daily_quest_count: Annotated[StrictInt, Field(ge=1, le=10)] | None = None
     settings: dict | None = None
     claim_reward: Annotated[str, Field(max_length=200)] | None = None
+    # The page's day, for a claim: it's stamped on the reward and the game is settled up to it. Without
+    # it the server's (the user's zone, else UTC, a day ahead in the evening west of UTC) is used.
+    today: DueDate | None = None
 
 
 @router.get("/api/game")
@@ -93,7 +96,8 @@ def patch_settings(body: SettingsPatch, user: CurrentUser, conn: Conn) -> dict:
         if body.claim_reward is not None:
             if settings and "rewards" in settings:
                 raise game.GameError("claim a reward in its own request, not with new rewards")
-            settings = {**(settings or {}), "rewards": game.rewards_after(conn, user["id"], None, body.claim_reward)}
+            settings = {**(settings or {}), "rewards": game.rewards_after(conn, user["id"], None, body.claim_reward,
+                                                                          body.today)}
         return game.update_profile(conn, user["id"], time_zone=body.time_zone,
                                    daily_quest_count=body.daily_quest_count, settings=settings)
     except (game.GameError, game.NotFound, game.Conflict) as error:

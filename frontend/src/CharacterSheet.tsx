@@ -7,6 +7,7 @@ import { Lock, Shield } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError, type Game, type GameReward } from "./api";
 import { sync } from "./device";
+import { localDay } from "./due";
 import { roman, SHIELDS_MAX } from "./gameRules";
 import { levelLine } from "./questText";
 import { Meter } from "./TaskChecklist";
@@ -93,7 +94,8 @@ function RewardRow({ reward, game, online }: { reward: GameReward; game: Game; o
     setClaiming(true);
     setError("");
     try {
-      await api("PATCH", "/api/game/settings", { claim_reward: reward.id });
+      // The device's day: the claim is stamped with it and the server settles the game up to it.
+      await api("PATCH", "/api/game/settings", { claim_reward: reward.id, today: localDay(new Date()) });
       setClaimed(true);
       void sync.request(); // brings the game back with the claim
     } catch (e) {

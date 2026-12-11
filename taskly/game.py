@@ -754,10 +754,13 @@ def update_encounter(conn: sqlite3.Connection, user_id: int, encounter_id: str, 
     return {**_encounter_dict(conn.execute("SELECT * FROM encounters WHERE id = ?", (encounter_id,)).fetchone()), "xp": xp}
 
 
-def rewards_after(conn: sqlite3.Connection, user_id: int, rewards: list[dict] | None, claim: str | None) -> list[dict]:
+def rewards_after(conn: sqlite3.Connection, user_id: int, rewards: list[dict] | None, claim: str | None,
+                  today: str | None = None) -> list[dict]:
     """The reward list a settings change leaves: `rewards` (each {level, area, text}) replaces them all, a
     reward with the same text and level keeping its id and claim; `claim` (an id or text) marks one claimed
-    today. Settled in memory, so a refusal (GameError) writes nothing; the caller saves it with update_profile."""
+    today. Settled in memory, so a refusal (GameError) writes nothing; the caller saves it with update_profile.
+    `today` is the caller's day (the page's); without it, today in the user's zone, else UTC's. It matters:
+    checking the level settles the game up to that day, closing the days before its yesterday."""
     old = profile(conn, user_id)["settings"].get("rewards", [])
     if rewards is not None:
         keep = {(r["text"].casefold(), r["level"]): r for r in old}
@@ -769,7 +772,7 @@ def rewards_after(conn: sqlite3.Connection, user_id: int, rewards: list[dict] | 
     else:
         listed = [dict(r) for r in old]
     if claim is not None:
-        today = today_for(conn, user_id, None)
+        today = today_for(conn, user_id, today)
         ref = claim.strip()
         found = next((r for r in listed if r["id"] == ref), None) or next(
             (r for r in listed if r["text"].casefold() == ref.casefold()), None)

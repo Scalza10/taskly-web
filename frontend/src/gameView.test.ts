@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Boss, DayQuest, Game, Snapshot, Task, Tracker } from "./api";
 import type { QueuedChange } from "./store";
-import { applyGameQueue, encounterChange, trackerLog } from "./gameView";
+import { applyGameQueue, encounterChange, needsZone, trackerLog } from "./gameView";
 
 const at = "2026-12-10T12:00:00.000Z";
 
@@ -89,4 +89,18 @@ test("a boss's HP follows ticks in the view", () => {
   const out = applyGameQueue(g, [], view(task("bt", { checklist: items })));
   expect(out.bosses[0]).toMatchObject({ hp: 3, max_hp: 4 });
   expect(out.bosses[1]).toMatchObject({ hp: 3, max_hp: 3 });
+});
+
+test("the page sets the game's time zone only when it has none, and only once", () => {
+  expect(needsZone(game({ time_zone: null }), "online", false)).toBe(true);
+  expect(needsZone(game({ time_zone: "Europe/Madrid" }), "online", false)).toBe(false); // set already: never changed
+  expect(needsZone(game({ time_zone: null }), "online", true)).toBe(false); // sent once this page load
+  expect(needsZone(game({ time_zone: null }), "offline", false)).toBe(false);
+  expect(needsZone(game({ time_zone: null }), "trouble", false)).toBe(false);
+  expect(needsZone(undefined, "online", false)).toBe(false); // no game copy yet
+});
+
+test("an undo made after midnight takes back the +1 on its own day", () => {
+  const plus = new Date(2026, 11, 10, 23, 59, 58);
+  expect(trackerLog("t1", -1, plus).body).toMatchObject({ amount: -1, day: "2026-12-10" });
 });
