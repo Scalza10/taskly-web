@@ -18,6 +18,15 @@
   .mark svg { display: none; width: 12px; height: 12px; }
   .done .mark { border-color: var(--done); background: var(--done); color: var(--panel); }
   .done .mark svg { display: block; }
+  /* Where the app lets the card call Taskly, an open quest's circle is a button, with room around it for a thumb. */
+  button.mark { position: relative; padding: 0; background: none; color: var(--done); font: inherit; cursor: pointer; }
+  button.mark::after { content: ""; position: absolute; inset: -9px -8px; }
+  button.mark:hover, button.mark:focus-visible { border-color: var(--done); }
+  button.mark:focus-visible { outline: 2px solid var(--done); outline-offset: 2px; }
+  .busy .mark { border-color: var(--done); }
+  .busy .mark svg { display: block; color: var(--done); }
+  .busy .title { opacity: 0.6; }
+  #oops { margin: 4px 6px 0; color: var(--hp); font-size: 13px; line-height: 18px; }
   .title { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .done .title, .off .title { color: var(--soft); }
   .done .title { text-decoration: line-through; }
@@ -47,6 +56,7 @@
 <p id="note" hidden></p>
 <ul id="quests" aria-label="Quests" hidden></ul>
 <ul id="bosses" aria-label="Bosses" hidden></ul>
+<p id="oops" role="status" hidden></p>
 </div>
 </main>
 <script>
@@ -62,6 +72,7 @@
   var ROWS = 8;
   var root = document.documentElement, state = null, tick = 0, ready = false, sent = "", onScreen = true;
   var theme = media("(prefers-color-scheme: dark)") ? "dark" : "light";
+  var can = {}, waiting = {}, lastId = 1, busy = {}, asked = 0, finished = []; // ticking: what the app allows, and what's under way
   var make = null, world = null; // the 3D knight: createWorld once its script has run, and the world made with it
 
   // ---- the simple knight: at once, and for good where 3D can't run ----
@@ -150,9 +161,17 @@
   function questRow(areas) {
     return function (quest) {
       var done = quest.outcome === "done", other = OUTCOME[quest.outcome], area = areas[quest.area_id];
-      var row = el("li", done ? "done" : other ? "off" : ""), mark = el("span", "mark");
-      mark.setAttribute("role", "img");
-      mark.setAttribute("aria-label", done ? "done" : other ? other.toLowerCase() : "open");
+      var saving = !done && busy[quest.task_id], tickable = can.serverTools && quest.task_id && !quest.outcome && !saving && !state.day.closed;
+      var row = el("li", done ? "done" : saving ? "busy" : other ? "off" : ""), mark = el(tickable ? "button" : "span", "mark");
+      if (tickable) {
+        mark.type = "button";
+        mark.title = "Finish it";
+        mark.setAttribute("aria-label", "finish \"" + quest.title + "\"");
+        mark.addEventListener("click", function () { finish(quest); });
+      } else {
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", done ? "done" : saving ? "saving" : other ? other.toLowerCase() : "open");
+      }
       mark.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.5 2.5 4.5-5.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
       row.appendChild(mark);
       row.appendChild(el("span", "title", quest.title));
@@ -194,6 +213,80 @@
     var label = "Your knight, " + state.knight.pose + ", in " + state.knight.armor + " armor. " + cap.textContent;
     flat.setAttribute("aria-label", label);
     deep.setAttribute("aria-label", label);
+  }
+
+  // ---- ticking a quest: finishes its task in Taskly, through the app ----
+
+  function oops(text) { $("oops").textContent = text; $("oops").hidden = !text; }
+
+  // "2026-12-11" on this device: the card may be an old one, from another day.
+  function localDay() {
+    var now = new Date(), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate());
+  }
+  function finish(quest) {
+    var id = quest.task_id;
+    if (busy[id]) { return; }
+    busy[id] = true;
+    oops("");
+    redraw();
+    callTool("complete_task", {task_id: id, today: localDay()}, function (result) {
+      delete busy[id];
+      if (!result) { oops("Couldn't tick that off here. Use Taskly, or ask for it in the chat."); return redraw(); }
+      finished.push(quest.title);
+      settle(id);
+      redraw();
+      tell();
+      if (Object.keys(busy).length === 0) { reload(); }
+    });
+  }
+  // What the server does with it, at once: the quest is done, and with the last one the day is cleared.
+  function settle(id) {
+    var day = state.day, counted = day.quests.filter(function (q) { return q.kind === "quest"; });
+    day.quests.forEach(function (q) { if (q.task_id === id) { q.outcome = "done"; } });
+    if (day.day <= localDay() && counted.length && counted.every(function (q) { return q.outcome === "done"; })) {
+      day.verdict = "cleared";
+      day.cleared = true;
+      state.knight.pose = "victory";
+    }
+  }
+  // The level, the bosses and whatever changed elsewhere. Only the last one asked for counts, and only for this card's day.
+  function reload() {
+    var mine = ++asked;
+    callTool("get_game", {today: localDay()}, function (result) {
+      var data = result && read(result);
+      if (mine !== asked || Object.keys(busy).length || !data || !data.knight || !data.day || data.day.day !== state.day.day) { return; }
+      state = data;
+      redraw();
+    });
+  }
+  function redraw() {
+    try { describe(); } catch (e) {}
+    draw();
+    refresh();
+    resized();
+  }
+  // So Claude knows without being told. Each one replaces the one before, so it names them all.
+  function tell() {
+    if (!can.updateModelContext) { return; }
+    var text = "On the Quest card the user finished: " + finished.join("; ") + ". Taskly has it already." + (state.day.cleared ? " The day is cleared." : "");
+    request("ui/update-model-context", {content: [{type: "text", text: text}]}, function () {});
+  }
+
+  // Calls back with the tool's result, or nothing if it was refused, failed or took too long.
+  function callTool(name, args, back) {
+    request("tools/call", {name: name, arguments: args}, function (result) { back(result && !result.isError ? result : null); });
+  }
+  function request(method, params, back) {
+    var id = ++lastId;
+    waiting[id] = back;
+    setTimeout(function () { answer(id, null); }, 60000); // the app may ask the user first
+    send({id: id, method: method, params: params});
+  }
+  function answer(id, result) {
+    var back = waiting[id];
+    delete waiting[id];
+    if (back) { back(result); }
   }
 
   // The tool's answer: get_game's whole state, or plan_day's and close_day's day with a card of the rest.
@@ -256,9 +349,12 @@
     else if (m.method === "ui/notifications/tool-cancelled") { nothing("Cancelled."); }
     else if (m.method === "ui/resource-teardown" && m.id !== undefined) { send({id: m.id, result: {}}); }
     else if (m.method === "ui/notifications/host-context-changed") { follow(m.params); }
+    else if (m.method === undefined && waiting[m.id]) { answer(m.id, m.result); }
     else if (m.id === 1 && m.result) {
       send({method: "ui/notifications/initialized", params: {}});
       ready = true;
+      can = m.result.hostCapabilities || {};
+      if (state) { redraw(); }
       follow(m.result.hostContext || {});
     }
   });

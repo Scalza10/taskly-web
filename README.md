@@ -318,7 +318,9 @@ The Quest tools (they join the lists' tools above; the same sign-in, and they wo
 
 In an app that shows MCP Apps (Claude, and Duet on a phone), `get_game`, `plan_day` and `close_day`
 come with a card: the knight at his campfire, the level and the day's verdict, the day's quests and
-the bosses' health. It is a picture of that moment: ask again after finishing something.
+the bosses' health. Where the app lets a card call Taskly, tapping a quest's circle finishes its task
+(there is no undo on the card; reopen it in Taskly). Otherwise it is a picture of that moment: ask again
+after finishing something.
 
 ### The Quest tab
 

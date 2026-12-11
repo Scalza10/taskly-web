@@ -815,3 +815,13 @@ def test_a_refused_today_leaves_the_day_as_it_was(client, token):
     assert "ahead" in call(client, token, "close_day", day=DAY, today=wrong)
     day = call(client, token, "get_game", today=DAY)["day"]
     assert day["quests"] == [] and not day["closed"]
+
+
+def test_the_tools_the_card_calls_exist_and_are_open_to_it(client, token):
+    import re
+    html = rpc(client, token, "resources/read", {"uri": "ui://taskly/knight.html"})["contents"][0]["text"]
+    called = set(re.findall(r'callTool\("(\w+)"', html))
+    assert called == {"complete_task", "get_game"}
+    tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list")["tools"]}
+    for name in called:  # left out, a tool is open to the model and the card both
+        assert "app" in tools[name].get("_meta", {}).get("ui", {}).get("visibility", ["app"])
