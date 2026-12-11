@@ -93,6 +93,8 @@ function addLand(scene: Scene, kit: Kit) {
 
 // ---------- the fire: flames, light, embers, and the sparks of a victory ----------
 
+const FIRELIGHT = 4.2 * LIGHT;
+
 const EMBERS = 40;
 const SPARKS = 36;
 
@@ -130,7 +132,7 @@ function addFire(scene: Scene, kit: Kit) {
     return { flame, speed, offset };
   });
 
-  const light = place(new PointLight(0xff8a3d, 3.2 * LIGHT, 16, 2), 0, 0.9, 0);
+  const light = place(new PointLight(0xff8a3d, FIRELIGHT, 24, 1.7), 0, 0.9, 0);
   light.castShadow = true;
   light.shadow.mapSize.set(1024, 1024);
   light.shadow.bias = -0.004;
@@ -179,7 +181,7 @@ function addFire(scene: Scene, kit: Kit) {
       flame.rotation.y = t * 0.6 + offset;
     }
     const flicker = noise(t * 3, 0) * 0.12;
-    light.intensity = 3.2 * LIGHT * (1 + flicker) * (0.65 + scale * 0.35) * (won === undefined ? 1 : 1.25);
+    light.intensity = FIRELIGHT * (1 + flicker) * (0.65 + scale * 0.35) * (won === undefined ? 1 : 1.25);
     light.position.x = noise(t * 2, 5) * 0.05;
     const reach = 7.5 * (0.75 + scale * 0.25) * (1 + flicker * 0.5);
     glow.scale.set(reach, reach * 0.85, 1);
@@ -404,8 +406,10 @@ export function buildCamp(kit: Kit, gear: Gear) {
   scene.fog = new Fog(0x2a1f36, 16, 60);
   const twinkle = addSky(scene);
   addLand(scene, kit);
-  scene.add(new HemisphereLight(0x7a6aaa, 0x0b0a10, 0.45 * LIGHT), new AmbientLight(0x3a3460, 0.3 * LIGHT));
+  scene.add(new HemisphereLight(0x7a6aaa, 0x4a2a1e, 0.6 * LIGHT), new AmbientLight(0x3a3460, 0.3 * LIGHT));
   scene.add(place(new DirectionalLight(0x8a90c8, 0.22 * LIGHT), 10, 14, -12)); // the moon's
+  // Warm light from the viewer's side: the moon is behind the camp, so what the fire missed was black.
+  scene.add(place(new DirectionalLight(0xffb486, 0.65 * LIGHT), 2, 4, 12));
   const burn = addFire(scene, kit);
   const { animate, laidDown } = addCamp(scene, kit, gear);
   return {
