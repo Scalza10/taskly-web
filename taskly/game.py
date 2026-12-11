@@ -86,8 +86,26 @@ def profile(conn: sqlite3.Connection, user_id: int) -> dict:
     """The profile with its settings' defaults filled in, so clients never see a missing field. Storage keeps
     only what was set (`_stored_profile`)."""
     out = _stored_profile(conn, user_id)
-    out["settings"] = GameSettings.model_validate(out["settings"]).model_dump(mode="json")
+    out["settings"] = GameSettings.model_validate(_valid_settings(out["settings"])).model_dump(mode="json")
     return out
+
+
+def _valid_settings(stored: dict) -> dict:
+    """The stored settings that still validate. A key that stopped validating (an older or hand-edited row)
+    falls back to its default instead of failing every read with a 500."""
+    try:
+        GameSettings.model_validate(stored)
+        return stored
+    except ValidationError:
+        pass
+    kept = {}
+    for key, value in stored.items():
+        try:
+            GameSettings.model_validate({key: value})
+        except ValidationError:
+            continue
+        kept[key] = value
+    return kept
 
 
 def _stored_profile(conn: sqlite3.Connection, user_id: int) -> dict:
@@ -141,7 +159,7 @@ def update_profile(conn: sqlite3.Connection, user_id: int, *, time_zone: str | N
             raise GameError(f"{time_zone!r} is not a time zone") from None
     if daily_quest_count is not None and not 1 <= daily_quest_count <= 10:
         raise GameError("daily_quest_count must be between 1 and 10")
-    merged = current["settings"]
+    merged = _valid_settings(current["settings"])
     if settings is not None:
         merged = {**merged, **settings}
         try:
@@ -591,11 +609,13 @@ def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
     stale = conn.execute("SELECT id FROM days WHERE user_id = ? AND closed_at IS NULL AND day < ?", (user_id, cutoff)).fetchall()
     with conn:
         for row in stale:
+            # Only if it is still open: a user's close landing meanwhile stays the user's.
+            if conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = 'auto' "
+                            "WHERE id = ? AND closed_at IS NULL", (row["id"],)).rowcount == 0:
+                continue
             conn.execute("UPDATE day_quests SET outcome = 'lapsed', resolved_at = ? WHERE day_id = ? AND outcome IS NULL",
                          (_stamp(), row["id"]))
             _settle_day(conn, row["id"])
-            conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = 'auto' WHERE id = ?",
-                         (row["id"],))
         closed = [r["day"] for r in conn.execute(
             "SELECT day FROM days WHERE user_id = ? AND closed_at IS NOT NULL AND day >= ? AND day < ? ORDER BY day",
             (user_id, since, today))]
@@ -613,14 +633,17 @@ def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
 
 
 def waiting(conn: sqlite3.Connection, user_id: int, today: str) -> list[dict]:
-    """Quests that lapsed in the last 7 days and still wait: the task exists and isn't done."""
+    """Quests that lapsed in the last 7 days and still wait: the task exists, isn't done and isn't one of
+    today's quests already."""
     _check_day(today)
     since = (date.fromisoformat(today) - timedelta(days=7)).isoformat()
     rows = conn.execute(
         """SELECT q.id, q.task_id, q.title, q.area_id, d.day FROM day_quests q
            JOIN days d ON d.id = q.day_id JOIN tasks t ON t.id = q.task_id
            WHERE d.user_id = ? AND q.outcome = 'lapsed' AND d.day >= ? AND d.day <= ? AND t.status <> 'done'
-           ORDER BY d.day DESC, q.position, q.id""", (user_id, since, today)).fetchall()
+             AND q.task_id NOT IN (SELECT tq.task_id FROM day_quests tq JOIN days td ON td.id = tq.day_id
+                                   WHERE td.user_id = ? AND td.day = ? AND tq.task_id IS NOT NULL)
+           ORDER BY d.day DESC, q.position, q.id""", (user_id, since, today, user_id, today)).fetchall()
     return [dict(r) for r in rows]
 
 

@@ -737,6 +737,7 @@ def build(settings: Settings) -> MCPServer:
             "level as an old one keeps its claim. [] removes them all. Leave out to keep."))] = None,
         claim_reward: Annotated[str | None, Field(description=(
             "A reward's id or text: marks it claimed today. It must be unlocked."))] = None,
+        today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
     ) -> dict:
         """Call only after the user approved the change. Changes the game's settings; leave out what stays.
         Returns {time_zone, daily_quest_count, settings}."""
@@ -751,7 +752,8 @@ def build(settings: Settings) -> MCPServer:
                         patch[key] = value.model_dump() if value != "" else None
                 if rewards is not None or claim_reward is not None:
                     patch["rewards"] = game.rewards_after(
-                        conn, user["id"], None if rewards is None else [r.model_dump() for r in rewards], claim_reward)
+                        conn, user["id"], None if rewards is None else [r.model_dump() for r in rewards], claim_reward,
+                        today)
                 result = game.update_profile(conn, user["id"], time_zone=time_zone,
                                              daily_quest_count=daily_quest_count, settings=patch or None)
                 return result

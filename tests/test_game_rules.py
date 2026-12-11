@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,11 @@ def test_armor(case):
 @named("props")
 def test_props(case):
     assert game_rules.props(case["in"]) == case["out"]
+
+
+def test_streak_walks_from_the_first_cleared_day_not_the_oldest_row():
+    # A stray row from 1900 once made every read walk four centuries of days.
+    days = [{"day": "1900-01-01", "cleared": False}, {"day": "2999-12-30", "cleared": True}]
+    started = time.perf_counter()
+    assert game_rules.streak(days, "2999-12-31", []) == {"streak": 1, "best": 1, "shields": 0}
+    assert time.perf_counter() - started < 0.05

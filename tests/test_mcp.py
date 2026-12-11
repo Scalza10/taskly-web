@@ -723,6 +723,18 @@ def test_claiming_a_reward_dates_it(client, token, conn):
     assert "level" in call(client, token, "update_game_settings", rewards=[{"level": 1, "text": "x"}])
 
 
+def test_a_claim_takes_the_users_today(client, token, conn):
+    schema = {t["name"]: t for t in rpc(client, token, "tools/list")["tools"]}["update_game_settings"]["inputSchema"]
+    assert schema["properties"]["today"]["description"].startswith("The user's date today")
+    conn.execute("INSERT INTO xp_ledger (user_id, source, source_key, xp, day) VALUES (?, 'day', 'k', 40, '2026-06-09')",
+                 (_maria(conn),))
+    conn.commit()
+    call(client, token, "update_game_settings", rewards=[{"level": 2, "text": "Cake"}])
+    claimed = call(client, token, "update_game_settings", claim_reward="cake", today="2026-06-10")
+    assert claimed["settings"]["rewards"][0]["claimed_on"] == "2026-06-10"
+    assert "ahead" in call(client, token, "update_game_settings", claim_reward="cake", today="2999-01-01")
+
+
 def test_a_refused_claim_changes_no_settings(client, token):
     base = call(client, token, "update_game_settings", rewards=[{"level": 9, "text": "Old"}])
     old_id = base["settings"]["rewards"][0]["id"]

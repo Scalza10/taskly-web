@@ -27,6 +27,19 @@ def test_a_fresh_profile_shows_every_setting_with_its_default(conn, uid):
     assert conn.execute("SELECT settings FROM game_profiles").fetchone()[0] == '{"nudges": "off"}'
 
 
+def test_stored_settings_that_stop_validating_fall_back_to_their_defaults(conn, uid):
+    game.profile(conn, uid)
+    bad = {"nudges": "loud", "debrief_at": "21:00", "colour": "red", "rewards": [{"id": "r", "level": 1, "text": "x"}]}
+    with conn:
+        conn.execute("UPDATE game_profiles SET settings = ? WHERE user_id = ?", (json.dumps(bad), uid))
+    s = game.profile(conn, uid)["settings"]
+    assert (s["nudges"], s["debrief_at"], s["rewards"]) == ("normal", "21:00", [])  # the keys that still validate stay
+    assert game.state(conn, uid, D)["settings"]["debrief_at"] == "21:00"
+    fixed = game.update_profile(conn, uid, settings={"nudges": "off"})["settings"]
+    assert fixed["nudges"] == "off" and fixed["debrief_at"] == "21:00"
+    assert json.loads(conn.execute("SELECT settings FROM game_profiles").fetchone()[0]) == {"debrief_at": "21:00", "nudges": "off"}
+
+
 def test_today_uses_the_given_day_then_the_zone_then_utc(conn, uid, monkeypatch):
     class Fixed(datetime):
         @classmethod
@@ -288,6 +301,55 @@ def test_days_before_yesterday_close_themselves_and_their_quests_lapse(conn, uid
     conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (t,))
     assert game.waiting(conn, uid, D) == []
     assert game.waiting(conn, uid, "2026-12-20") == []
+
+
+def test_a_lapsed_quest_planned_again_today_is_not_still_waiting(conn, uid):
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, "2026-12-08", [{"task_id": t, "area_id": None}], [])
+    game.settle(conn, uid, D)
+    assert [w["task_id"] for w in game.waiting(conn, uid, D)] == [t]
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    assert game.waiting(conn, uid, D) == []
+    assert [q["task_id"] for q in game.state(conn, uid, D)["day"]["quests"]] == [t]
+
+
+class _UserClosesMeanwhile:
+    """A connection on which the user closes the day between settle's look for stale days and its update."""
+
+    def __init__(self, conn, day):
+        self._conn, self._day, self.fired = conn, day, False
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def __enter__(self):
+        return self._conn.__enter__()
+
+    def __exit__(self, *exc):
+        return self._conn.__exit__(*exc)
+
+    def execute(self, sql, params=()):
+        cur = self._conn.execute(sql, params)
+        if not self.fired and "closed_at IS NULL AND day <" in sql:
+            self.fired = True
+            rows = cur.fetchall()
+            game.close_day(self._conn, params[0], self._day, [], "mine")
+            return _Rows(rows)
+        return cur
+
+
+class _Rows(list):
+    def fetchall(self):
+        return list(self)
+
+
+def test_settle_never_turns_a_users_close_into_an_auto_one(conn, uid):
+    game.plan(conn, uid, "2026-12-08", [], [])
+    racing = _UserClosesMeanwhile(conn, "2026-12-08")
+    game.settle(racing, uid, D)
+    assert racing.fired
+    day = game.day_of(conn, uid, "2026-12-08")
+    assert day["closed_by"] == "user" and day["summary"] == "mine"
 
 
 def test_yesterday_stays_open_for_a_late_debrief(conn, uid):

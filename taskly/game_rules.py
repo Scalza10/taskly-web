@@ -112,20 +112,22 @@ def tracker_week_met(tracker: dict, days: list[dict]) -> bool:
 
 
 def streak(days: list[dict], today: str, rest_weekdays: list[int]) -> dict:
-    """Cleared days in a row. One miss is forgiven; a second in a row ends the run unless a shield (one earned
-    per 7 cleared days, at most SHIELDS_MAX) covers it. Rest weekdays (0 = Monday) don't count against it."""
-    cleared_on = {d["day"]: d["cleared"] for d in days if d["day"] < today}
+    """Cleared days in a row, today's too once it is cleared (an open today is never a miss). One miss is
+    forgiven; a second in a row ends the run unless a shield (one earned per 7 cleared days, at most
+    SHIELDS_MAX) covers it. Rest weekdays (0 = Monday) don't count against it. The walk starts at the first
+    cleared day: the days before it change nothing."""
+    cleared = {d["day"] for d in days if d["cleared"] and d["day"] <= today}
     run = best = shields = misses = 0
-    if cleared_on:
-        day = date.fromisoformat(min(cleared_on))
+    if cleared:
+        day = date.fromisoformat(min(cleared))
         end = date.fromisoformat(today)
-        while day < end:
-            if cleared_on.get(day.isoformat(), False):
+        while day <= end:
+            if day.isoformat() in cleared:
                 run += 1
                 if run % SHIELD_EVERY == 0:
                     shields = min(SHIELDS_MAX, shields + 1)
                 misses = 0
-            elif day.weekday() not in rest_weekdays:
+            elif day < end and day.weekday() not in rest_weekdays:
                 misses += 1
                 if misses >= MISSES_TO_BREAK:
                     if shields:

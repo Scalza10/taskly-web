@@ -157,6 +157,15 @@ def test_bad_settings_are_never_5xx(client, body):
     assert client.patch("/api/game/settings", json=body).status_code == 422
 
 
+def test_stored_settings_that_stop_validating_are_never_5xx(client, conn, uid):
+    game.profile(conn, uid)
+    with conn:
+        conn.execute("UPDATE game_profiles SET settings = '{\"nudges\": \"loud\", \"colour\": 1}' WHERE user_id = ?", (uid,))
+    r = client.get("/api/game", params={"today": DAY})
+    assert r.status_code == 200 and r.json()["settings"]["nudges"] == "normal"
+    assert client.patch("/api/game/settings", json={"daily_quest_count": 4}).status_code == 200
+
+
 def test_a_reward_is_claimed_only_when_unlocked(client):
     rewards = [{"id": "r1", "level": 2, "area": None, "text": "Cake", "claimed_on": None}]
     assert client.patch("/api/game/settings", json={"settings": {"rewards": rewards}}).status_code == 200

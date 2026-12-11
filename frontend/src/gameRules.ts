@@ -123,28 +123,30 @@ export function trackerWeekMet(tracker: TrackerRule, days: { total: number; clos
   return days.some((d) => d.closed) && total <= tracker.target;
 }
 
-// Cleared days in a row. One miss is forgiven; a second in a row ends the run unless a shield (one earned per
-// 7 cleared days, at most SHIELDS_MAX) covers it. Rest weekdays (0 = Monday) don't count against it.
+// Cleared days in a row, today's too once it is cleared (an open today is never a miss). One miss is
+// forgiven; a second in a row ends the run unless a shield (one earned per 7 cleared days, at most
+// SHIELDS_MAX) covers it. Rest weekdays (0 = Monday) don't count against it. The walk starts at the first
+// cleared day: the days before it change nothing.
 export function streak(
   days: { day: string; cleared: boolean }[],
   today: string,
   restWeekdays: number[],
 ): { streak: number; best: number; shields: number } {
-  const clearedOn = new Map(days.filter((d) => d.day < today).map((d) => [d.day, d.cleared]));
+  const cleared = new Set(days.filter((d) => d.cleared && d.day <= today).map((d) => d.day));
   let run = 0;
   let best = 0;
   let shields = 0;
   let misses = 0;
-  if (clearedOn.size > 0) {
-    const first = [...clearedOn.keys()].sort()[0];
+  if (cleared.size > 0) {
+    const first = [...cleared].sort()[0];
     const end = Date.parse(`${today}T00:00:00Z`);
-    for (let t = Date.parse(`${first}T00:00:00Z`); t < end; t += DAY_MS) {
+    for (let t = Date.parse(`${first}T00:00:00Z`); t <= end; t += DAY_MS) {
       const day = new Date(t);
-      if (clearedOn.get(day.toISOString().slice(0, 10))) {
+      if (cleared.has(day.toISOString().slice(0, 10))) {
         run += 1;
         if (run % SHIELD_EVERY === 0) shields = Math.min(SHIELDS_MAX, shields + 1);
         misses = 0;
-      } else if (!restWeekdays.includes((day.getUTCDay() + 6) % 7)) {
+      } else if (t < end && !restWeekdays.includes((day.getUTCDay() + 6) % 7)) {
         misses += 1;
         if (misses >= MISSES_TO_BREAK) {
           if (shields > 0) {

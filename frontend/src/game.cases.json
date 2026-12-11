@@ -751,7 +751,7 @@
    }
   },
   {
-   "name": "today is ignored",
+   "name": "a cleared today counts",
    "in": {
     "days": [
      {
@@ -771,8 +771,202 @@
     "rest": []
    },
    "out": {
+    "streak": 3,
+    "best": 3,
+    "shields": 0
+   }
+  },
+  {
+   "name": "an open today is not a miss",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": false
+     }
+    ],
+    "today": "2026-11-04",
+    "rest": []
+   },
+   "out": {
     "streak": 2,
     "best": 2,
+    "shields": 0
+   }
+  },
+  {
+   "name": "an open today after a missed yesterday keeps it",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": false
+     }
+    ],
+    "today": "2026-11-05",
+    "rest": []
+   },
+   "out": {
+    "streak": 2,
+    "best": 2,
+    "shields": 0
+   }
+  },
+  {
+   "name": "a cleared today after a missed yesterday",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-05",
+    "rest": []
+   },
+   "out": {
+    "streak": 3,
+    "best": 3,
+    "shields": 0
+   }
+  },
+  {
+   "name": "a cleared today earns its shield",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-04",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-06",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-07",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-08",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-08",
+    "rest": []
+   },
+   "out": {
+    "streak": 7,
+    "best": 7,
+    "shields": 1
+   }
+  },
+  {
+   "name": "a day after today is not counted",
+   "in": {
+    "days": [
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-05",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-04",
+    "rest": []
+   },
+   "out": {
+    "streak": 2,
+    "best": 2,
+    "shields": 0
+   }
+  },
+  {
+   "name": "an old uncleared day is skipped",
+   "in": {
+    "days": [
+     {
+      "day": "1900-01-01",
+      "cleared": false
+     },
+     {
+      "day": "2026-11-02",
+      "cleared": true
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": true
+     }
+    ],
+    "today": "2026-11-04",
+    "rest": []
+   },
+   "out": {
+    "streak": 2,
+    "best": 2,
+    "shields": 0
+   }
+  },
+  {
+   "name": "no cleared day at all",
+   "in": {
+    "days": [
+     {
+      "day": "1900-01-01",
+      "cleared": false
+     },
+     {
+      "day": "2026-11-03",
+      "cleared": false
+     }
+    ],
+    "today": "2026-11-04",
+    "rest": []
+   },
+   "out": {
+    "streak": 0,
+    "best": 0,
     "shields": 0
    }
   },
