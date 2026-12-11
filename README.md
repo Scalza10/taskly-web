@@ -280,7 +280,9 @@ minutes. XP is only ever added, so a level never drops, and a cleared day stays 
 1. `get_game` shows the hero, the streak, today's quests, areas, trackers, bosses and encounters.
 2. `plan_day` chooses today's quests (Claude aims for your daily count, 3 by default): existing tasks or new ones.
 3. During the day, finishing a quest's task on the page or through any tool marks the quest done;
-   when every quest is done the day clears (+10 XP to the hero, +5 to each area among them).
+   when every quest is done the day clears (+10 XP to the hero, +5 to each area among them). Only a
+   day that has been planned clears this way: a quest carried to tomorrow and finished tonight waits
+   for tomorrow's `plan_day` (or `close_day`), so the morning's plan still counts.
    `log_tracker` adds to a tracker, and `offer_encounters` and `update_encounter` handle the
    day's encounters (at most 2).
 4. `close_day` ends the day: each quest still open is carried, rescheduled or dropped. A day left
@@ -307,7 +309,7 @@ The Quest tools (they join the lists' tools above; the same sign-in, and they wo
 
 "Today" is the day in your game time zone (`update_game_settings`); `get_game`, `plan_day`, `close_day`, `log_tracker`, `offer_encounters` and `start_boss` also take
 `today`, your date, as the task tools do; `plan_day` and `close_day` also take `day`. The tables are `game_profiles`, `areas`, `days`,
-`day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12).
+`day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12; schema 13 adds `days.planned_at`).
 
 ### The Quest tab
 
@@ -398,7 +400,7 @@ docs/
 One SQLite file: `/data/taskly.db` in the container, which is
 `~/taskly/data/taskly.db` on the VM. Deploys back it up and apply new migrations to it, but never replace it.
 
-![The tables in taskly.db at schema 12: users, sessions, lists, list_members and tasks, for AI agents oauth_clients, oauth_codes, oauth_grants and oauth_tokens, and for the Quest game_profiles, areas, days, day_quests, bosses, trackers, tracker_logs, encounters and xp_ledger, and the columns that point from one to another](docs/data-model.svg)
+![The tables in taskly.db at schema 13: users, sessions, lists, list_members and tasks, for AI agents oauth_clients, oauth_codes, oauth_grants and oauth_tokens, and for the Quest game_profiles, areas, days, day_quests, bosses, trackers, tracker_logs, encounters and xp_ledger, and the columns that point from one to another](docs/data-model.svg)
 
 [`docs/data-model.html`](docs/data-model.html) is the same diagram, interactive (open it
 from a clone in a browser): select a table, column or line for its rules and the code that

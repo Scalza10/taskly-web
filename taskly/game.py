@@ -387,10 +387,11 @@ def day_of(conn: sqlite3.Connection, user_id: int, day: str) -> dict:
     return _day_dict(conn, _day_row(conn, user_id, day))
 
 
-def _settle_day(conn: sqlite3.Connection, day_id: int) -> None:
-    """Clears the day once, and pays it. Runs in the caller's transaction."""
+def _settle_day(conn: sqlite3.Connection, day_id: int, *, planned_only: bool = False) -> None:
+    """Clears the day once, and pays it. Runs in the caller's transaction. planned_only (the finish hook)
+    leaves a day that was never planned alone: its plan may still add quests."""
     row = conn.execute("SELECT * FROM days WHERE id = ?", (day_id,)).fetchone()
-    if row is None or row["cleared_at"] is not None:
+    if row is None or row["cleared_at"] is not None or (planned_only and row["planned_at"] is None):
         return
     quests = _quest_rows(conn, day_id)
     if game_rules.day_verdict([dict(q) for q in quests]) != "cleared":
@@ -420,23 +421,25 @@ def _defeat_boss(conn: sqlite3.Connection, task: dict) -> None:
 
 
 def task_finished(conn: sqlite3.Connection, task: dict, user_id: int) -> None:
-    """A task was just finished: its open quests on open days are done, and those days may clear.
-    Called inside tasks.update_task's transaction, on every finish, so it is plain SQL that can't
-    raise, never commits, and writes nothing when the task is no one's quest. The XP goes to the
-    quest's owner (the day's user); user_id, the finisher, is only recorded as done_by.
-    It also defeats the task's active boss and pays its owner."""
+    """A task was just finished: its open quests on open days are done, and those days may clear: only
+    days up to the quest owner's today that have been planned (a later plan may still add quests to the
+    others; plan and close_day settle them). Called inside tasks.update_task's transaction, on every
+    finish, so it is plain SQL that can't raise, never commits, and writes nothing when the task is no
+    one's quest. The XP goes to the quest's owner (the day's user); user_id, the finisher, is only
+    recorded as done_by. It also defeats the task's active boss and pays its owner."""
     _defeat_boss(conn, task)
-    days = [r[0] for r in conn.execute(
-        """SELECT DISTINCT q.day_id FROM day_quests q JOIN days d ON d.id = q.day_id
-           WHERE q.task_id = ? AND q.outcome IS NULL AND d.closed_at IS NULL""", (task["id"],))]
+    days = conn.execute(
+        """SELECT DISTINCT d.id, d.user_id, d.day FROM day_quests q JOIN days d ON d.id = q.day_id
+           WHERE q.task_id = ? AND q.outcome IS NULL AND d.closed_at IS NULL""", (task["id"],)).fetchall()
     if not days:
         return
     conn.execute(
         """UPDATE day_quests SET outcome = 'done', done_by = ?, resolved_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
            WHERE task_id = ? AND outcome IS NULL AND day_id IN (SELECT id FROM days WHERE closed_at IS NULL)""",
         (user_id, task["id"]))
-    for day_id in days:
-        _settle_day(conn, day_id)
+    for day_id, owner, day in days:
+        if day <= _today_readonly(conn, owner):
+            _settle_day(conn, day_id, planned_only=True)
 
 
 def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remove: list[str]) -> dict:
@@ -469,6 +472,7 @@ def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remo
     with conn:
         for quest_id in removals:
             conn.execute("DELETE FROM day_quests WHERE id = ?", (quest_id,))
+        conn.execute("UPDATE days SET planned_at = COALESCE(planned_at, ?) WHERE id = ?", (_stamp(), drow["id"]))
         cleared = conn.execute("SELECT cleared_at FROM days WHERE id = ?", (drow["id"],)).fetchone()[0] is not None
         for task, area_id in additions:
             if conn.execute("SELECT 1 FROM day_quests WHERE day_id = ? AND task_id = ?", (drow["id"], task["id"])).fetchone():

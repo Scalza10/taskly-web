@@ -188,7 +188,20 @@ def test_closing_needs_every_open_quest_resolved(conn, uid):
             game.close_day(conn, uid, D, [bad, {"task_id": b, "outcome": "drop"}], None)
 
 
-def test_a_carried_quest_closes_only_on_its_new_day(conn, uid):
+def _clock(monkeypatch, *when):
+    """Pins game's clock to a UTC moment (year, month, day[, hour])."""
+    moment = datetime(*when, tzinfo=timezone.utc) if len(when) > 3 else datetime(*when, 12, tzinfo=timezone.utc)
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz)
+
+    monkeypatch.setattr(game, "datetime", Fixed)
+
+
+def test_a_carried_quest_closes_only_on_its_new_day(conn, uid, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 11)
     t = _task(conn, uid, "a")
     game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
     closed = game.close_day(conn, uid, D, [{"task_id": t, "outcome": "carry"}], None)
@@ -198,7 +211,43 @@ def test_a_carried_quest_closes_only_on_its_new_day(conn, uid):
     tasks.update_task(conn, t, uid, status="done")
     assert game.day_of(conn, uid, D)["quests"][0]["outcome"] == "carried"
     after = game.day_of(conn, uid, "2026-12-11")
-    assert after["quests"][0]["outcome"] == "done" and after["cleared"]
+    assert after["quests"][0]["outcome"] == "done" and not after["cleared"]  # not planned yet
+    assert game.plan(conn, uid, "2026-12-11", [], [])["cleared"]  # planning it, even with nothing to add, clears it
+
+
+def test_a_carried_quest_done_before_the_morning_plan_leaves_the_plan_as_quests(conn, uid, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 11, 7)  # finished at 7 in the morning, before the brief
+    x = _task(conn, uid, "x")
+    game.plan(conn, uid, D, [{"task_id": x, "area_id": None}], [])
+    game.close_day(conn, uid, D, [{"task_id": x, "outcome": "carry"}], None)
+    tasks.update_task(conn, x, uid, status="done")
+    assert not game.day_of(conn, uid, "2026-12-11")["cleared"] and _xp_sum(conn, uid) == 0
+    day = game.plan(conn, uid, "2026-12-11", [{"task_id": _task(conn, uid, n), "area_id": None} for n in "abc"], [])
+    assert not day["cleared"] and day["verdict"] == "open"
+    assert [q["kind"] for q in day["quests"]] == ["quest"] * 4 and _xp_sum(conn, uid) == 0
+
+
+def test_finishing_today_does_not_clear_tomorrow(conn, uid, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 10)
+    t = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
+    game.plan(conn, uid, "2026-12-11", [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, uid, status="done")
+    assert game.day_of(conn, uid, D)["cleared"]
+    tomorrow = game.day_of(conn, uid, "2026-12-11")
+    assert tomorrow["quests"][0]["outcome"] == "done" and not tomorrow["cleared"]
+    assert _xp_sum(conn, uid) == 10
+
+
+def test_a_carry_only_day_closed_by_the_user_with_its_quest_done_is_cleared(conn, uid, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 11)
+    x = _task(conn, uid, "x")
+    game.plan(conn, uid, D, [{"task_id": x, "area_id": None}], [])
+    game.close_day(conn, uid, D, [{"task_id": x, "outcome": "carry"}], None)
+    tasks.update_task(conn, x, uid, status="done")
+    assert not game.day_of(conn, uid, "2026-12-11")["cleared"]
+    closed = game.close_day(conn, uid, "2026-12-11", [], "done")
+    assert closed["cleared"] and closed["closed_by"] == "user" and closed["xp_today"] == 10
 
 
 def test_carry_makes_a_quest_on_the_next_day_once(conn, uid):
