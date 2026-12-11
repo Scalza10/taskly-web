@@ -341,7 +341,7 @@ def test_deleting_a_list_deletes_its_tasks_and_members(tmp_path):
 def test_migration_12_adds_the_game_tables(tmp_path, monkeypatch):
     path = str(tmp_path / "taskly.db")
     migrate_to(path, 11, monkeypatch)
-    assert db.migrate(path) == 12
+    assert db.migrate(path) == len(db.MIGRATIONS)
     with closing(db.connect(path)) as conn, conn:
         conn.execute("INSERT INTO users (username, password_hash) VALUES ('maria', 'x')")
         conn.execute("INSERT INTO areas (id, user_id, name) VALUES ('a1', 1, 'Health')")
@@ -370,6 +370,20 @@ def test_migration_12_adds_the_game_tables(tmp_path, monkeypatch):
         refused("INSERT INTO encounters (id, user_id, day, title, url, kind) "
                 "VALUES ('e1', 1, '2026-12-10', 'T', 'javascript:alert(1)', 'explore')")
         refused("UPDATE days SET summary = 'hello' WHERE user_id = 1")
+
+
+def test_migration_13_adds_when_a_day_was_planned(tmp_path, monkeypatch):
+    path = str(tmp_path / "taskly.db")
+    migrate_to(path, 12, monkeypatch)
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            INSERT INTO users (username, password_hash) VALUES ('maria', 'x');
+            INSERT INTO days (user_id, day) VALUES (1, '2026-12-10');
+        """)
+
+    assert db.migrate(path) == len(db.MIGRATIONS) == 13
+
+    assert rows(path, "SELECT day, planned_at FROM days") == [{"day": "2026-12-10", "planned_at": None}]
 
 
 def test_deleting_a_quests_task_keeps_the_record(tmp_path):

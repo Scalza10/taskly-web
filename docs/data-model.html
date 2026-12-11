@@ -181,7 +181,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <p class="lede">What the server keeps in its one SQLite file, how the tables point at each other, and what a phone keeps of it.</p>
   <dl class="facts">
     <div><dt>File</dt><dd><code>/data/taskly.db</code> (<code>~/taskly/data</code> on the VM)</dd></div>
-    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 12</code></dd></div>
+    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 13</code></dd></div>
     <div><dt>Journal</dt><dd><code>journal_mode = WAL</code></dd></div>
     <div><dt>Foreign keys</dt><dd><code>ON</code>, set on every connection</dd></div>
     <div><dt>Times</dt><dd><code>2026-09-28T12:00:00Z</code>: UTC text, set by SQLite</dd></div>
@@ -204,7 +204,8 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
         <button type="button" data-version="9" aria-pressed="false">9 · repeats</button>
         <button type="button" data-version="10" aria-pressed="false">10 · stars</button>
         <button type="button" data-version="11" aria-pressed="false">11 · checklists</button>
-        <button type="button" data-version="12" aria-pressed="true">12 · quests</button>
+        <button type="button" data-version="12" aria-pressed="false">12 · quests</button>
+        <button type="button" data-version="13" aria-pressed="true">13 · planned days</button>
       </div>
     </div>
     <p class="version-note" id="version-note"></p>
@@ -382,14 +383,14 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <textarea id="svg-out" readonly hidden aria-label="The diagram as SVG"></textarea>
 </section>
 
-<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 12, December 2026.</footer>
+<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 13, December 2026.</footer>
 </main>
 
 <script id="model">
 // The schema as data. The page and docs/data-model.svg are both drawn from it.
 // since/until: the schema versions (PRAGMA user_version) a table, column or reference exists in.
 const MODEL = {
-  version: 12,
+  version: 13,
   // From schema 4 the OAuth tables need a band below the others, and from schema 12 the Quest tables another.
   canvas: { width: 1160, height: 700, tall: { since: 4, height: 1210 }, taller: { since: 12, height: 2600 } },
   versions: {
@@ -404,7 +405,8 @@ const MODEL = {
     9: { text: "Tasks with a due date can repeat: `tasks.repeat`, a rule like `FREQ=WEEKLY;BYDAY=MO` or NULL. Finishing one makes the next. Existing tasks don't repeat." },
     10: { text: "Tasks can be starred: `tasks.starred`, 0 or 1, shared by the list. Open starred tasks sort above all others. Existing tasks aren't starred." },
     11: { text: "Tasks can have a checklist: `tasks.checklist`, a JSON array of steps or NULL. Ticking a step moves the task along the board. Existing tasks have none." },
-    12: { text: "The Quest layer, the current schema: a daily-quest game over the tasks. `game_profiles`, `areas`, `days`, `day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger`. Deleting a task keeps its quests and bosses (`task_id` becomes NULL), and XP is only ever added to the ledger. Nothing existing changed." },
+    12: { text: "The Quest layer: a daily-quest game over the tasks. `game_profiles`, `areas`, `days`, `day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger`. Deleting a task keeps its quests and bosses (`task_id` becomes NULL), and XP is only ever added to the ledger. Nothing existing changed." },
+    13: { text: "The current schema. `days.planned_at`: when a day was first planned. Finishing a task clears a day only once it has been planned, so a quest carried to tomorrow and finished early doesn't clear tomorrow before its plan. Existing days have none." },
   },
   tables: [
     {
@@ -633,9 +635,11 @@ const MODEL = {
         { name: "closed_at", sql: "TEXT" },
         { name: "closed_by", sql: "TEXT CHECK (closed_by IS NULL OR closed_by IN ('user', 'auto'))", note: "Set exactly when `closed_at` is. Tracker weeks count only days closed by the user." },
         { name: "summary", sql: "TEXT CHECK (summary IS NULL OR (summary <> '' AND closed_at IS NOT NULL))", note: "A line about the day, written when it is closed." },
+        { name: "planned_at", since: 13, sql: "TEXT", note: "When the day was first planned (`plan`, even one that adds nothing). NULL: never planned. Finishing a task clears only planned days, up to the person's today; closing the day settles it either way." },
       ],
       rules: [
         "`settle` closes every open day before yesterday as `auto`: its undecided quests become `lapsed`.",
+        "Finishing a task marks its quests done on every open day, but clears only days up to the person's today that have `planned_at`.",
       ],
       code: "`game.py` (`plan`, `close_day`, `settle`); the `plan_day` and `close_day` tools",
     },

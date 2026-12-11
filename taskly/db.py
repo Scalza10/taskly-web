@@ -245,6 +245,11 @@ MIGRATIONS = [
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), UNIQUE (user_id, source, source_key));
     CREATE INDEX xp_ledger_user_day ON xp_ledger(user_id, day);
     """,
+    # 13: when a day was first planned (game.plan). Finishing a task clears a day only once it has been planned,
+    # so a quest carried to it and finished early doesn't clear it before the morning's plan. NULL: not planned.
+    """
+    ALTER TABLE days ADD COLUMN planned_at TEXT;
+    """,
 ]
 
 
