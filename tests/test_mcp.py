@@ -762,9 +762,10 @@ def test_the_knight_app_is_offered_and_self_contained(client, token):
     csp = content["_meta"]["ui"]["csp"]
     assert not any(csp.get(key) for key in ("connectDomains", "resourceDomains", "frameDomains", "baseUriDomains"))
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list")["tools"]}
-    assert tools["get_game"]["_meta"]["ui"]["resourceUri"] == uri
-    assert tools["get_game"]["_meta"]["ui/resourceUri"] == uri
-    assert "_meta" not in tools["plan_day"] or "ui" not in tools["plan_day"]["_meta"]
+    for name in ("get_game", "plan_day", "close_day"):
+        assert tools[name]["_meta"]["ui"]["resourceUri"] == uri
+        assert tools[name]["_meta"]["ui/resourceUri"] == uri
+    assert "_meta" not in tools["complete_task"] or "ui" not in tools["complete_task"]["_meta"]
 
 
 def test_the_knight_app_reports_its_height_and_follows_the_hosts_theme(client, token):
@@ -772,3 +773,45 @@ def test_the_knight_app_reports_its_height_and_follows_the_hosts_theme(client, t
     html = rpc(client, token, "resources/read", {"uri": "ui://taskly/knight.html"})["contents"][0]["text"]
     assert "ui/notifications/size-changed" in html and "ResizeObserver" in html
     assert "ui/notifications/host-context-changed" in html and "hostContext" in html
+
+
+def test_planning_and_closing_a_day_answer_with_what_the_card_draws(client, token):
+    call(client, token, "create_list", name="Chores")
+    work = call(client, token, "set_area", name="Work", emoji="W")
+    planned = call(client, token, "plan_day", today=DAY, add=[{"title": "Sweep", "list": "Chores", "area": "Work"}])
+    card = planned["card"]
+    assert card["today"] == DAY and card["hero"]["level"] == 1
+    assert card["areas"] == [{"id": work["id"], "name": "Work", "emoji": "W"}] and card["bosses"] == []
+    assert card["knight"] == {"armor": "leather", "props": [], "pose": "idle"}
+    call(client, token, "complete_task", task_id=planned["quests"][0]["task_id"], today=DAY)
+    closed = call(client, token, "close_day", today=DAY)
+    assert closed["cleared"] and closed["card"]["knight"]["pose"] == "victory"
+
+
+def test_the_card_of_another_day_poses_for_that_day(client, token):
+    call(client, token, "create_list", name="Chores")
+    call(client, token, "close_day", today=DAY)
+    tomorrow = call(client, token, "plan_day", today=DAY, day="2026-12-11", add=[{"title": "Sweep", "list": "Chores"}])
+    assert tomorrow["day"] == "2026-12-11" and tomorrow["card"]["today"] == DAY
+    assert tomorrow["card"]["knight"]["pose"] == "idle"
+    assert call(client, token, "get_game", today=DAY)["knight"]["pose"] == "rest"
+
+
+def test_the_card_carries_the_built_3d_knight_when_there_is_one(tmp_path):
+    from taskly import mcp_app
+    plain = mcp_app.knight_html(tmp_path)  # no build: the card draws its own simple knight
+    assert "<canvas" in plain and "boom" not in plain
+    (tmp_path / "card").mkdir()
+    (tmp_path / "card" / "knight.js").write_text('var boom = "</script><!-- é";', encoding="utf-8")
+    full = mcp_app.knight_html(tmp_path)
+    assert "boom" in full and "é" in full and full.endswith("</html>\n")
+    assert full.count("</script") == plain.count("</script") + 1 and "<!--" not in full  # the script can't end itself early
+
+
+def test_a_refused_today_leaves_the_day_as_it_was(client, token):
+    call(client, token, "create_list", name="Chores")
+    wrong = "2199-01-01"
+    assert "ahead" in call(client, token, "plan_day", day=DAY, today=wrong, add=[{"title": "Sweep", "list": "Chores"}])
+    assert "ahead" in call(client, token, "close_day", day=DAY, today=wrong)
+    day = call(client, token, "get_game", today=DAY)["day"]
+    assert day["quests"] == [] and not day["closed"]

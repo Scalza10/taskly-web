@@ -503,17 +503,20 @@ def build(settings: Settings) -> MCPServer:
     @server.resource(mcp_app.KNIGHT_URI, name="knight", title="Your knight", mime_type=mcp_app.KNIGHT_MIME,
                      meta=mcp_app.KNIGHT_META)
     def knight_view() -> str:
-        return mcp_app.KNIGHT_HTML
+        return mcp_app.knight_html(settings.static_dir)
 
-    @server.tool(annotations=READ, meta=mcp_app.GAME_TOOL_META)
+    @server.tool(annotations=READ, meta=mcp_app.CARD_TOOL_META)
     def get_game(today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None) -> dict:
         """The user's Quest today: hero level and XP, the streak, today's quests and their verdict, areas,
-        trackers, active bosses, encounters and rewards. Call it first, then plan_day."""
+        trackers, active bosses, encounters and rewards. Call it first, then plan_day.
+        Apps that can show it draw a card beside this answer (plan_day's and close_day's too) with the knight,
+        the level, the verdict, the day's quests and the bosses: there don't list those again, say only what
+        helps. Where no card shows, like a terminal, list them."""
         user = _user.get()
         with connection() as conn:
             return _game_call(lambda: game.state(conn, user["id"], game.today_for(conn, user["id"], today)))
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=WRITE, meta=mcp_app.CARD_TOOL_META)
     def plan_day(
         add: Annotated[list[QuestItemSchema] | None, Field(max_length=50, description=(
             "Quests to add, each {task_id} for an existing task or {title, list} for a new one, with area? "
@@ -525,11 +528,12 @@ def build(settings: Settings) -> MCPServer:
     ) -> dict:
         """Choose the day's quests: add tasks (or make new ones) and remove some. A closed day can't change.
         The user also picks quests on the page: count the ones get_game shows before offering more.
-        Returns the day with its quests."""
+        Returns the day with its quests; card is what the app's card draws besides them."""
         user = _user.get()
         with connection() as conn:
             def run():
-                the_day = day or game.today_for(conn, user["id"], today)
+                now = game.today_for(conn, user["id"], today)
+                the_day = day or now
                 if (add or remove) and game.day_of(conn, user["id"], the_day)["closed"]:
                     raise ToolError(f"{the_day} is closed; its quests can't change")
                 items = []
@@ -550,15 +554,16 @@ def build(settings: Settings) -> MCPServer:
                             list_id, title = entry.pop("new")
                             entry["task_id"] = _add(conn, list_id, user["id"], title)["id"]
                             made.append(entry["task_id"])
-                    return game.plan(conn, user["id"], the_day, items, remove or [])
+                    planned = game.plan(conn, user["id"], the_day, items, remove or [])
                 except BaseException:
                     for task_id in made:
                         tasks.delete_task(conn, task_id)
                     raise
+                return {**planned, "card": game.card(conn, user["id"], planned, now)}
             return _game_call(run)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True,
-                                             openWorldHint=False))
+                                             openWorldHint=False), meta=mcp_app.CARD_TOOL_META)
     def close_day(
         resolutions: Annotated[list[ResolutionSchema] | None, Field(max_length=50, description=(
             "What happens to each quest still open, {task_id, outcome: carry|reschedule|drop, date?}; "
@@ -570,7 +575,8 @@ def build(settings: Settings) -> MCPServer:
         today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
     ) -> dict:
         """Close the day: every quest still open needs a resolution (carry, reschedule or drop), else the
-        error lists them. Closing a closed day only updates its summary. Returns the day and the XP it earned."""
+        error lists them. Closing a closed day only updates its summary. Returns the day and the XP it earned;
+        card is what the app's card draws besides the day."""
         user = _user.get()
         moved = [r for r in resolutions or [] if r.outcome == "reschedule"]
         for r in moved:
@@ -578,7 +584,8 @@ def build(settings: Settings) -> MCPServer:
                 raise ToolError("reschedule needs a date, YYYY-MM-DD.")
         with connection() as conn:
             def run():
-                the_day = day or game.today_for(conn, user["id"], today)
+                now = game.today_for(conn, user["id"], today)
+                the_day = day or now
                 before = {r.task_id: _my_task(conn, user["id"], r.task_id) for r in moved}
                 was_open = not game.day_of(conn, user["id"], the_day)["closed"]
                 amounts = [{"tracker_id": game.find_tracker(conn, user["id"], t.tracker)["id"], "amount": t.amount}
@@ -589,7 +596,7 @@ def build(settings: Settings) -> MCPServer:
                     task = before[r.task_id]
                     tasks.update_task(conn, task["id"], user["id"], due_date=r.date,
                                       due_time=task["due_time"], due_zone=task["due_zone"])
-                return result
+                return {**result, "card": game.card(conn, user["id"], result, now)}
             return _game_call(run)
 
     @server.tool(annotations=WRITE)

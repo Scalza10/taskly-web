@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && vite build -c vite.card.config.ts",
     "typecheck": "tsc",
     "icons": "pwa-assets-generator",
     "test": "vitest run"

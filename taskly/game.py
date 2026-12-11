@@ -943,8 +943,7 @@ def state(conn: sqlite3.Connection, user_id: int, today: str) -> dict:
     trackers = [_tracker_state(conn, user_id, r, today, monday) for r in conn.execute(
         "SELECT * FROM trackers WHERE user_id = ? AND archived_at IS NULL ORDER BY position, name", (user_id,))]
 
-    bosses = [boss_view(conn, r) for r in conn.execute(
-        "SELECT * FROM bosses WHERE user_id = ? AND status = 'active' ORDER BY started_on, id", (user_id,))]
+    bosses = _active_bosses(conn, user_id)
     trophies = [boss_view(conn, r) for r in conn.execute(
         "SELECT * FROM bosses WHERE user_id = ? AND status = 'defeated' ORDER BY ended_at DESC, id LIMIT 5", (user_id,))]
     encounters = [_encounter_dict(r) for r in conn.execute(
@@ -970,14 +969,6 @@ def state(conn: sqlite3.Connection, user_id: int, today: str) -> dict:
         quests = [dict(q) for q in _quest_rows(conn, r["id"])]
         recent.append({"day": r["day"], "verdict": game_rules.day_verdict(quests), "summary": r["summary"]})
 
-    if today_day["cleared"] or conn.execute(
-            "SELECT 1 FROM xp_ledger WHERE user_id = ? AND source = 'boss' AND day = ?", (user_id, today)).fetchone():
-        pose = "victory"
-    elif today_day["closed"]:
-        pose = "rest"
-    else:
-        pose = "idle"
-
     return {"today": today, "time_zone": prof["time_zone"], "daily_quest_count": prof["daily_quest_count"],
             "settings": settings, "hero": hero, "areas": areas,
             "compound": {"cleared_days": cleared_days, "value": game_rules.compound(cleared_days),
@@ -985,5 +976,28 @@ def state(conn: sqlite3.Connection, user_id: int, today: str) -> dict:
             "streak": streak, "day": today_day, "waiting": waiting(conn, user_id, today), "bosses": bosses,
             "trophies": trophies, "trackers": trackers, "encounters": encounters, "feedback": feedback,
             "rewards": rewards, "recent_days": recent,
-            "knight": {"armor": game_rules.armor_tier(hero_level["level"]),
-                       "props": game_rules.props(hero_level["level"]), "pose": pose}}
+            "knight": _knight(conn, user_id, hero_level["level"], today_day)}
+
+
+def _knight(conn: sqlite3.Connection, user_id: int, level: int, day: dict) -> dict:
+    """He wins on a day that was cleared or saw a boss fall, rests on a closed one, else he's on the road."""
+    if day["cleared"] or conn.execute("SELECT 1 FROM xp_ledger WHERE user_id = ? AND source = 'boss' AND day = ?",
+                                      (user_id, day["day"])).fetchone():
+        pose = "victory"
+    else:
+        pose = "rest" if day["closed"] else "idle"
+    return {"armor": game_rules.armor_tier(level), "props": game_rules.props(level), "pose": pose}
+
+
+def card(conn: sqlite3.Connection, user_id: int, day: dict, today: str) -> dict:
+    """What the knight's card (mcp_app.py) draws besides a day just planned or closed, with state's keys. Only reads."""
+    xp = conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ?", (user_id,)).fetchone()[0]
+    level = game_rules.level_for(xp)["level"]
+    return {"today": today, "hero": {"xp": xp, "level": level},
+            "areas": [dict(r) for r in conn.execute("SELECT id, name, emoji FROM areas WHERE user_id = ?", (user_id,))],
+            "bosses": _active_bosses(conn, user_id), "knight": _knight(conn, user_id, level, day)}
+
+
+def _active_bosses(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    return [boss_view(conn, r) for r in conn.execute(
+        "SELECT * FROM bosses WHERE user_id = ? AND status = 'active' ORDER BY started_on, id", (user_id,))]

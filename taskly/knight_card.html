@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taskly knight</title>
+<style>
+  :root { color-scheme: light; --panel: #f1e5cf; --text: #4a3b2a; --soft: #75624b; --line: #dccbad; --done: #7a5a14; --hp: #a33a33; }
+  :root[data-theme="dark"] { color-scheme: dark; --panel: #1f1d22; --text: #f1e5cf; --soft: #b3a68f; --line: #3a363f; --done: #e2b85c; --hp: #e86f63; }
+  html, body { margin: 0; background: var(--panel); font-family: system-ui, sans-serif; color: var(--text); }
+  main { box-sizing: border-box; max-width: 496px; margin: 0 auto; padding: 8px 8px 12px; }
+  .scene { position: relative; aspect-ratio: 2 / 1; overflow: hidden; border-radius: 12px; }
+  .scene canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  [hidden] { display: none !important; }
+  #cap { margin: 10px 6px 0; font-size: 15px; font-weight: 600; line-height: 20px; }
+  #note { margin: 4px 6px 0; color: var(--soft); font-size: 14px; line-height: 20px; }
+  ul { margin: 6px 6px 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 20px; }
+  li:first-child { border-top: 0; }
+  .mark { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border: 2px solid var(--soft); border-radius: 50%; }
+  .mark svg { display: none; width: 12px; height: 12px; }
+  .done .mark { border-color: var(--done); background: var(--done); color: var(--panel); }
+  .done .mark svg { display: block; }
+  .title { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .done .title, .off .title { color: var(--soft); }
+  .done .title { text-decoration: line-through; }
+  .tag { flex: none; color: var(--soft); font-size: 13px; }
+  .boss .skull { flex: none; width: 18px; text-align: center; color: var(--hp); }
+  .hp { flex: none; align-self: center; width: 64px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
+  .hp i { display: block; height: 100%; background: var(--hp); }
+  /* A host that fixes the height: in a short one the words matter more than the scene, and the rest scrolls. */
+  @media (max-height: 300px) { :root[data-fixed] .scene { display: none; } }
+</style></head>
+<body><main>
+<div class="scene" id="scene"><canvas id="flat" width="720" height="360" role="img" aria-label="Your knight at camp"></canvas><canvas id="deep" role="img" aria-label="Your knight at camp" hidden></canvas></div>
+<p id="cap">Waiting for your knight...</p>
+<p id="note" hidden></p>
+<ul id="quests" aria-label="Quests" hidden></ul>
+<ul id="bosses" aria-label="Bosses" hidden></ul>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var scene = $("scene"), flat = $("flat"), deep = $("deep"), ctx = flat.getContext("2d"), cap = $("cap"), note = $("note");
+  var media = function (query) { return window.matchMedia ? window.matchMedia(query).matches : false; };
+  var calm = media("(prefers-reduced-motion: reduce)");
+  var ARMOR = {leather: "#a9744a", chain: "#9aa3a8", scale: "#6f8f8a", plate: "#c3c9d1", gilded: "#d9a93c"};
+  var SCENE = {light: {sky: "#fbf3e4", ground: "#c9a878", legs: "#5b4a3a"}, dark: {sky: "#2d3140", ground: "#4d3f33", legs: "#8a7562"}};
+  var VERDICT = {cleared: "Cleared ✅", open: "In progress", rested: "Rested 🔥"};
+  var OUTCOME = {carried: "Carried", rescheduled: "Moved", dropped: "Dropped", lapsed: "Lapsed"};
+  var ROWS = 8;
+  var root = document.documentElement, state = null, tick = 0, ready = false, sent = "", onScreen = true;
+  var theme = media("(prefers-color-scheme: dark)") ? "dark" : "light";
+  var make = null, world = null; // the 3D knight: createWorld once its script has run, and the world made with it
+
+  // ---- the simple knight: at once, and for good where 3D can't run ----
+
+  function rect(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+  function circle(x, y, r, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill(); }
+
+  function draw() {
+    if (world) { return; }
+    var knight = (state && state.knight) || {}, pose = knight.pose || "idle", props = (knight.props || []).length;
+    var armor = ARMOR[knight.armor] || ARMOR.leather, colors = SCENE[theme];
+    ctx.setTransform(2, 0, 0, 2, 0, -50); // drawn on 360 x 200, the top 25 and the last bit of ground cut
+    rect(0, 0, 360, 210, colors.sky);
+    rect(0, 150, 360, 60, colors.ground);
+    for (var i = 0; i < Math.min(props, 10); i++) {            // one little banner per prop
+      var bx = 20 + i * 30;
+      rect(bx, 108, 2, 42, "#7a5c3a");
+      rect(bx + 2, 108, 14, 10, i % 2 ? "#c46a4a" : "#d9a93c");
+    }
+    var flick = calm ? 0 : Math.sin(tick / 4) * 3;              // campfire
+    rect(262, 142, 36, 7, "#7a5c3a");
+    circle(280, 134, 12 + flick, "#e8893a");
+    circle(280, 138, 7 + flick / 2, "#f6c453");
+    var kx = pose === "rest" ? 180 : 150, lift = pose === "victory" ? -6 + (calm ? 0 : Math.sin(tick / 3) * 3) : 0;
+    if (pose === "rest") {                                      // sitting by the fire
+      rect(kx - 14, 124, 28, 26, armor); circle(kx, 112, 12, "#f0cfa8"); rect(kx - 13, 100, 26, 8, armor);
+    } else {                                                    // standing
+      rect(kx - 12, 114 + lift, 10, 36, colors.legs); rect(kx + 2, 114 + lift, 10, 36, colors.legs);
+      rect(kx - 15, 78 + lift, 30, 40, armor); circle(kx, 66 + lift, 12, "#f0cfa8");
+      rect(kx - 13, 52 + lift, 26, 10, armor);
+      if (pose === "victory") { rect(kx + 15, 40 + lift, 4, 40, "#b8c0c8"); rect(kx + 10, 76 + lift, 14, 4, "#7a5c3a"); }
+      else { rect(kx + 17, 82, 4, 36, "#b8c0c8"); }
+    }
+  }
+  if (!calm) { setInterval(function () { if (!world && state && onScreen && !document.hidden) { tick++; draw(); } }, 120); }
+
+  // ---- the 3D knight (frontend/src/knightWorld.ts), from the script after this one, if there is one ----
+
+  function worldState() {
+    var knight = (state && state.knight) || {};
+    return {pose: knight.pose || "idle", event: "card", armor: ARMOR[knight.armor] ? knight.armor : "leather",
+            props: knight.props || [], still: calm || !onScreen || document.hidden};
+  }
+  function enter() {                                            // once there is both a world to make and a knight to show
+    if (world || !make || !state || !state.knight || scene.hidden) { return; }
+    deep.hidden = false;
+    try {
+      var first = worldState();
+      if (!first.still) { first.pose = first.pose === "victory" ? "idle" : first.pose; } // the sword rises as it opens
+      world = make(deep, first);
+      world.update(worldState());
+      flat.hidden = true;
+    } catch (e) { leave(); }
+  }
+  function leave() {                                            // no WebGL, or its context was lost: the simple one
+    var old = world;
+    make = world = null;
+    deep.hidden = true;
+    flat.hidden = false;
+    try { if (old) { old.dispose(); } } catch (e) {}
+    draw();
+  }
+  function refresh() { if (world) { try { world.update(worldState()); } catch (e) { leave(); } } }
+  deep.addEventListener("webglcontextlost", function (event) { event.preventDefault(); if (world) { leave(); } });
+  document.addEventListener("visibilitychange", refresh);
+  if (window.IntersectionObserver) {
+    new IntersectionObserver(function (entries) { onScreen = entries[entries.length - 1].isIntersecting; refresh(); }).observe(scene);
+  }
+  window.tasklyKnight = function (createWorld) { make = createWorld; enter(); };
+
+  // ---- the words ----
+
+  // Titles are people's own text: only ever textContent, never HTML.
+  function el(tag, name, text) {
+    var node = document.createElement(tag);
+    if (name) { node.className = name; }
+    if (text !== undefined) { node.textContent = text; }
+    return node;
+  }
+  function fill(list, rows, row) {
+    list.textContent = "";
+    rows.slice(0, ROWS).forEach(function (item) { list.appendChild(row(item)); });
+    if (rows.length > ROWS) { list.appendChild(el("li", "off", "and " + (rows.length - ROWS) + " more in Taskly")); }
+    list.hidden = rows.length === 0;
+  }
+  function questRow(areas) {
+    return function (quest) {
+      var done = quest.outcome === "done", other = OUTCOME[quest.outcome], area = areas[quest.area_id];
+      var row = el("li", done ? "done" : other ? "off" : ""), mark = el("span", "mark");
+      mark.setAttribute("role", "img");
+      mark.setAttribute("aria-label", done ? "done" : other ? other.toLowerCase() : "open");
+      mark.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.5 2.5 4.5-5.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+      row.appendChild(mark);
+      row.appendChild(el("span", "title", quest.title));
+      var tags = [other, quest.kind === "bonus" ? "Bonus" : "", area && area.emoji].filter(Boolean).join(" ");
+      if (tags) { row.appendChild(el("span", "tag", tags)).title = area ? area.name : ""; }
+      return row;
+    };
+  }
+  function bossRow(boss) {
+    var row = el("li", "boss"), skull = el("span", "skull", "☠︎"), bar = el("span", "hp"), left = el("i");
+    skull.setAttribute("role", "img");
+    skull.setAttribute("aria-label", "boss");
+    left.style.width = (boss.max_hp ? Math.round(100 * boss.hp / boss.max_hp) : 0) + "%";
+    bar.appendChild(left);
+    row.appendChild(skull);
+    row.appendChild(el("span", "title", boss.title));
+    row.appendChild(bar);
+    row.appendChild(el("span", "tag", boss.hp + "/" + boss.max_hp + " HP"));
+    return row;
+  }
+  // "Sat, Dec 12", for a day that isn't today.
+  function dayName(day) {
+    var parts = day.split("-").map(Number);
+    return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"});
+  }
+  function say(text) { cap.textContent = text; }
+
+  function describe() {
+    var day = state.day, quests = day.quests || [], other = day.day !== state.today, areas = {};
+    (state.areas || []).forEach(function (area) { areas[area.id] = area; });
+    var planned = quests.length > 0, verdict = day.cleared ? "cleared" : day.verdict;
+    say(["Level " + state.hero.level, other ? dayName(day.day) : "", planned || day.closed ? VERDICT[verdict] : ""].filter(Boolean).join(" · "));
+    note.textContent = planned ? "" : other ? "No quests planned." : day.closed ? "No quests today." : "No quests yet today.";
+    note.hidden = planned;
+    fill($("quests"), quests, questRow(areas));
+    fill($("bosses"), state.bosses || [], bossRow);
+    var label = "Your knight, " + state.knight.pose + ", in " + state.knight.armor + " armor. " + cap.textContent;
+    flat.setAttribute("aria-label", label);
+    deep.setAttribute("aria-label", label);
+  }
+
+  // The tool's answer: get_game's whole state, or plan_day's and close_day's day with a card of the rest.
+  function read(result) {
+    var data = result && result.structuredContent, content = (result && result.content) || [];
+    for (var i = 0; i < content.length && !data; i++) { try { data = JSON.parse(content[i].text); } catch (e) {} }
+    if (data && data.result && !data.knight && !data.card) { data = data.result; }
+    return data && data.card ? Object.assign({}, data.card, {day: data}) : data;
+  }
+  function nothing(text) { // a refused or cancelled call: one line, no knight
+    scene.hidden = true;
+    say(text);
+    resized();
+  }
+  function show(result) {
+    if (result && result.isError) { return nothing("That didn't go through."); }
+    var data = read(result);
+    if (!data || !data.knight || !data.day || !data.hero) { return nothing("No knight to show."); }
+    state = data;
+    scene.hidden = false;
+    try { describe(); } catch (e) { say("Level " + data.hero.level); }
+    draw();
+    enter();
+    refresh();
+    resized();
+  }
+
+  // ---- the host ----
+
+  function send(message) { window.parent.postMessage(Object.assign({jsonrpc: "2.0"}, message), "*"); }
+
+  // The host's context, whole when it starts and then only what changed.
+  function follow(context) {
+    if (!context) { return; }
+    if (context.theme === "dark" || context.theme === "light") { theme = context.theme; }
+    if (context.containerDimensions) { root.toggleAttribute("data-fixed", "height" in context.containerDimensions); }
+    paint();
+  }
+  function paint() {
+    root.setAttribute("data-theme", theme);
+    draw();
+    resized();
+  }
+
+  // Tells the host how tall the card is. max-content: the height it wants, not the frame's.
+  function resized() {
+    if (!ready) { return; }
+    root.style.height = "max-content";
+    var height = Math.ceil(root.getBoundingClientRect().height), width = Math.ceil(window.innerWidth);
+    root.style.height = "";
+    if (!height || sent === width + "x" + height) { return; }
+    sent = width + "x" + height;
+    send({method: "ui/notifications/size-changed", params: {width: width, height: height}});
+  }
+
+  window.addEventListener("message", function (event) {
+    var m = event.data;
+    if (event.source !== window.parent || !m || m.jsonrpc !== "2.0") { return; }
+    if (m.method === "ui/notifications/tool-result") { show(m.params); }
+    else if (m.method === "ui/notifications/tool-cancelled") { nothing("Cancelled."); }
+    else if (m.method === "ui/resource-teardown" && m.id !== undefined) { send({id: m.id, result: {}}); }
+    else if (m.method === "ui/notifications/host-context-changed") { follow(m.params); }
+    else if (m.id === 1 && m.result) {
+      send({method: "ui/notifications/initialized", params: {}});
+      ready = true;
+      follow(m.result.hostContext || {});
+    }
+  });
+
+  paint();
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () { window.requestAnimationFrame(function () { resized(); refresh(); }); }).observe(root);
+  }
+  send({id: 1, method: "ui/initialize", params: {
+    appInfo: {name: "Taskly knight", version: "2.0.0"}, appCapabilities: {}, protocolVersion: "2026-01-26"}});
+})();
+</script>
+</body></html>
