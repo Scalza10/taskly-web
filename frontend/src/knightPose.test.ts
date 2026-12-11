@@ -67,6 +67,19 @@ test("a cleared day and a boss: each plays once, the day first", () => {
   expect(poseFor(g, morning, ["day:2026-12-10", "boss:b2"])).toEqual({ pose: "idle" });
 });
 
+test("an unseen victory comes before the evening's or a closed day's rest", () => {
+  const g = game({ cleared: true, closed: true, pose: "victory" });
+  expect(poseFor(g, evening, [])).toEqual({ pose: "victory", event: "day:2026-12-10" });
+  expect(poseFor(g, morning, [])).toEqual({ pose: "victory", event: "day:2026-12-10" });
+  expect(poseFor(g, evening, ["day:2026-12-10"])).toEqual({ pose: "rest" });
+});
+
+test("the server's victory for a cleared day with only old trophies is the day alone", () => {
+  const g = game({ cleared: true, pose: "victory", trophies: [trophy("b1", "2026-12-01T10:00:00Z")] });
+  expect(poseFor(g, morning, [])).toEqual({ pose: "victory", event: "day:2026-12-10" });
+  expect(poseFor(g, morning, ["day:2026-12-10"])).toEqual({ pose: "idle" });
+});
+
 test("old trophies alone are no victory", () => {
   expect(poseFor(game({ trophies: [trophy("b1", "2026-12-01T10:00:00Z")] }), morning, [])).toEqual({ pose: "idle" });
 });

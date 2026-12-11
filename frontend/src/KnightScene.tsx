@@ -52,7 +52,7 @@ export function KnightScene({ game, now }: Props) {
   const worldRef = useRef<World | null>(null);
 
   const state: WorldState = {
-    pose, armor: game.knight.armor, props: game.knight.props, still: reduced || !pageVisible || !onScreen,
+    pose, event, armor: game.knight.armor, props: game.knight.props, still: reduced || !pageVisible || !onScreen,
   };
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -93,11 +93,12 @@ export function KnightScene({ game, now }: Props) {
     worldRef.current = null;
   }, [failed]);
 
-  // Tell the world what changed (pose, armour, props, still).
+  // Tell the world what changed (pose, the victory's event, armour, props, still). A new event with the
+  // pose still victory (a cleared day, then a boss) plays the raise again.
   const propsKey = state.props.join("|");
   useEffect(() => {
     if (ready) worldRef.current?.update(stateRef.current);
-  }, [ready, pose, state.armor, propsKey, state.still]);
+  }, [ready, pose, event, state.armor, propsKey, state.still]);
 
   // Pause while the page is hidden.
   useEffect(() => {
@@ -124,9 +125,10 @@ export function KnightScene({ game, now }: Props) {
     };
   }, []);
 
-  // A victory counts as played after ~3 s with the scene in view; then the knight settles.
+  // A victory counts as played after ~3 s with the scene drawn (the world ready, or the fallback shown)
+  // and in view; then the knight settles.
   useEffect(() => {
-    if (pose !== "victory" || !event || !pageVisible || !onScreen) return;
+    if (pose !== "victory" || !event || !pageVisible || !onScreen || !(ready || failed)) return;
     const timer = window.setTimeout(() => {
       const next = addSeen(readSeen(), event);
       try {
@@ -137,7 +139,7 @@ export function KnightScene({ game, now }: Props) {
       setSeen(next);
     }, VICTORY_MS);
     return () => window.clearTimeout(timer);
-  }, [pose, event, pageVisible, onScreen]);
+  }, [pose, event, pageVisible, onScreen, ready, failed]);
 
   return (
     <figure className="knight">

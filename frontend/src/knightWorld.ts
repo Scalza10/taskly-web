@@ -13,7 +13,8 @@ import {
 } from "three";
 
 export type Armor = "leather" | "chain" | "scale" | "plate" | "gilded";
-export type WorldState = { pose: "idle" | "rest" | "victory"; armor: Armor; props: string[]; still: boolean };
+// event names the victory being played ("day:…", "boss:…"): a new one replays the raise.
+export type WorldState = { pose: "idle" | "rest" | "victory"; event?: string; armor: Armor; props: string[]; still: boolean };
 export type World = { update(state: WorldState): void; dispose(): void };
 
 // The page's quest tokens (style.css): --quest-night, --quest-fire, --quest-gold.
@@ -555,7 +556,11 @@ function worldOn(renderer: WebGLRenderer, canvas: HTMLCanvasElement, initial: Wo
       props = buildProps(next.props, propMats, animate);
       scene.add(props);
     }
-    if (next.pose !== state.pose) {
+    if (next.pose !== state.pose || (next.pose === "victory" && next.event !== state.event)) {
+      if (next.pose === "victory" && state.pose === "victory") {
+        // A second victory in a row: lower the sword so it rises again.
+        Object.assign(knight.joints, { armR: POSES.idle.armR, armRz: POSES.idle.armRz, grip: POSES.idle.grip });
+      }
       target = POSES[next.pose];
       poseSince = clock;
     }
