@@ -29,8 +29,6 @@
   /* The Quest tab: a quiet gold for levels and rewards, the night behind the campfire, the fire's glow
      and a boss's HP bar. */
   --quest-gold: #8a6418;
-  --quest-night: #2d3140;
-  --quest-fire: #e07a2e;
   --hp: #a33a33;
 }
 
@@ -60,8 +58,6 @@
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.45);
     --shadow-md: 0 3px 10px rgb(0 0 0 / 0.5);
     --quest-gold: #e2b85c;
-    --quest-night: #15171d;
-    --quest-fire: #f29a52;
     --hp: #e86f63;
   }
 }
@@ -88,8 +84,6 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.45);
   --shadow-md: 0 3px 10px rgb(0 0 0 / 0.5);
   --quest-gold: #e2b85c;
-  --quest-night: #15171d;
-  --quest-fire: #f29a52;
   --hp: #e86f63;
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -727,22 +721,51 @@ button.clear-done { align-self: flex-start; }
 .quest-screen { gap: 16px; padding: 12px 20px 24px; }
 .quest-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
-/* The knight at the campfire (KnightScene): a 16:9 night with the three.js canvas, or the SVG fallback,
-   and a short caption under it. The night and the glow show while the scene loads. */
-.knight { display: flex; flex-direction: column; gap: 6px; margin: 0; }
-.knight-slot {
+/* The knight's camp (KnightScene): a 16:9 night with the three.js canvas, or the SVG drawing, and over it the
+   level's chip and what he celebrates. Night in both themes; the sky and the glow show while the scene loads. */
+.knight {
   position: relative;
-  display: grid;
-  place-items: end center;
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
+  margin: 0;
   overflow: hidden;
   border-radius: 22px;
   background:
-    radial-gradient(ellipse 45% 40% at 50% 95%, color-mix(in srgb, var(--quest-fire) 40%, transparent), transparent 70%),
-    var(--quest-night);
+    radial-gradient(ellipse 35% 25% at 52% 76%, #8a431c, transparent),
+    linear-gradient(#1c1634, #452b45 37%, #0d0a13 38%);
 }
-.knight-canvas, .knight-fallback { display: block; width: 100%; height: 100%; }
-.knight-caption { font-size: 13px; color: var(--muted); text-align: center; }
+.knight-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.knight-chip {
+  position: absolute;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.knight-camp { top: 4%; left: 2.5%; background: rgb(16 12 24 / 0.6); color: #f4ece0; font-weight: 500; transition: opacity 0.2s; }
+.knight-title { top: 4%; left: 50%; display: flex; align-items: center; gap: 8px; background: rgb(16 12 24 / 0.72); color: #f4ece0; transform: translateX(-50%); }
+.knight-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef5b45; }
+.knight-won.boss .knight-title { gap: 10px; padding: 10px 20px; background: #e0b458; color: #2a1a06; box-shadow: 0 0 32px rgb(255 200 90 / 0.55); font-size: 16px; font-weight: 700; }
+.knight-xp { top: 28%; left: 37.5%; padding: 4px 10px; background: #ffd76a; color: #2a1a06; font-size: 13px; font-weight: 700; animation: knight-xp 1.8s ease-out both; }
+.knight-won.boss .knight-xp { top: 26%; left: 42%; }
+/* The boss's word comes once he's on his feet, half a second in (celebrations.BOSS_RISE_MS). */
+.knight-won.boss .knight-title { animation: knight-drop 0.3s ease-out 0.5s both; }
+.knight-won.boss .knight-xp { animation-delay: 0.5s; }
+@keyframes knight-xp { 0% { opacity: 0; transform: translateY(1.25cqw); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-3.75cqw); } }
+@keyframes knight-drop { from { opacity: 0; transform: translate(-50%, -12px); } }
+/* On a phone the chips are smaller, and the level's makes room for the news. */
+@container (max-width: 600px) {
+  .knight-chip { padding: 5px 10px; font-size: 12px; line-height: 16px; }
+  .knight-won.boss .knight-title { padding: 6px 14px; font-size: 14px; }
+  .knight-won .knight-xp { padding: 2px 8px; font-size: 12px; }
+  .knight-won.boss .knight-xp { top: 31%; }
+  .knight.celebrating .knight-camp { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .knight-won .knight-chip.knight-title, .knight-won .knight-chip.knight-xp { animation: none; }
+}
 
 .quest-card { display: flex; flex-direction: column; gap: 12px; }
 .quest-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -932,7 +955,7 @@ a.encounter-title svg { vertical-align: -1px; }
   /* The Quest: the knight, the day and the encounters on the left; the sheet, bosses and trackers on the right. */
   .quest-screen { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); align-items: start; gap: 24px; width: 100%; max-width: 1240px; margin: 0 auto; padding: 8px 48px 40px; }
   .quest-col { gap: 20px; }
-  .knight-slot { border-radius: 28px; }
+  .knight { border-radius: 28px; }
   .quest-card { gap: 14px; padding: 22px 24px; border-radius: 28px; }
   .card .quest-card-head h2 { font-size: 19px; }
   .quest-title, .boss-title, .tracker-name, .encounter-title { font-size: 16px; }
