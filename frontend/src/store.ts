@@ -1,5 +1,5 @@
 // The device's copy: the last /api/sync answer, and the task changes not sent yet, in order.
-import type { Snapshot } from "./api";
+import type { Game, Snapshot } from "./api";
 import { openDB, type DBSchema } from "idb";
 
 export type QueuedChange = {
@@ -15,9 +15,14 @@ export type TaskChange = Omit<QueuedChange, "seq" | "queuedAt">;
 
 export type StoredSnapshot = { data: Snapshot; syncedAt: string };
 
+// The Quest's state as the page last saw it; kept under its own key in the snapshot store.
+export type StoredGame = { data: Game; me: string; syncedAt: string };
+
 export interface Store {
   snapshot(): Promise<StoredSnapshot | undefined>;
   saveSnapshot(snapshot: StoredSnapshot): Promise<void>;
+  game(): Promise<StoredGame | undefined>;
+  saveGame(game: StoredGame): Promise<void>;
   queue(): Promise<QueuedChange[]>;
   enqueue(change: QueuedChange): Promise<void>;
   dequeue(seq: number): Promise<void>;
@@ -25,11 +30,12 @@ export interface Store {
 }
 
 interface Schema extends DBSchema {
-  snapshot: { key: string; value: StoredSnapshot };
+  snapshot: { key: string; value: StoredSnapshot | StoredGame };
   queue: { key: number; value: QueuedChange };
 }
 
 const CURRENT = "current";
+const GAME = "game";
 
 // onTerminated: the browser closed the database under us (Chrome does when another window's
 // logout clears the site's data), so this page's copy can no longer be trusted.
@@ -43,10 +49,16 @@ export function openStore(name = "taskly", options: { onTerminated?: () => void 
   });
   return {
     async snapshot() {
-      return (await db).get("snapshot", CURRENT);
+      return (await (await db).get("snapshot", CURRENT)) as StoredSnapshot | undefined;
     },
     async saveSnapshot(snapshot) {
       await (await db).put("snapshot", snapshot, CURRENT);
+    },
+    async game() {
+      return (await (await db).get("snapshot", GAME)) as StoredGame | undefined;
+    },
+    async saveGame(game) {
+      await (await db).put("snapshot", game, GAME);
     },
     async queue() {
       return (await db).getAll("queue"); // key order, which is seq order
@@ -67,6 +79,7 @@ export function openStore(name = "taskly", options: { onTerminated?: () => void 
 
 export function memoryStore(): Store {
   let snapshot: StoredSnapshot | undefined;
+  let game: StoredGame | undefined;
   let queue: QueuedChange[] = [];
   let next = 1;
   const copy = <T>(value: T): T => structuredClone(value);
@@ -76,6 +89,12 @@ export function memoryStore(): Store {
     },
     async saveSnapshot(value) {
       snapshot = copy(value);
+    },
+    async game() {
+      return game && copy(game);
+    },
+    async saveGame(value) {
+      game = copy(value);
     },
     async queue() {
       return copy(queue);
@@ -88,6 +107,7 @@ export function memoryStore(): Store {
     },
     async clear() {
       snapshot = undefined;
+      game = undefined;
       queue = [];
     },
   };

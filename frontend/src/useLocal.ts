@@ -2,10 +2,10 @@
 // and asks for a sync on page open, after changes, when back online, when visible, and every 30 s.
 import { useCallback, useEffect, useState } from "react";
 import { store, sync } from "./device";
-import type { QueuedChange, StoredSnapshot, TaskChange } from "./store";
+import type { QueuedChange, StoredGame, StoredSnapshot, TaskChange } from "./store";
 import type { SyncState } from "./sync";
 
-export type Local = { stored: StoredSnapshot | undefined; queue: QueuedChange[]; sync: SyncState };
+export type Local = { stored: StoredSnapshot | undefined; game: StoredGame | undefined; queue: QueuedChange[]; sync: SyncState };
 export type Enqueue = (change: TaskChange) => Promise<void>;
 
 const EVERY = 30_000;
@@ -14,8 +14,10 @@ export function useLocal(): { local: Local | null; enqueue: Enqueue } {
   const [local, setLocal] = useState<Local | null>(null);
 
   const reload = useCallback(async () => {
-    const [stored, queue] = await Promise.all([store.snapshot(), store.queue()]);
-    setLocal({ stored, queue, sync: { ...sync.state, notes: [...sync.state.notes] } });
+    const [stored, queue, game] = await Promise.all([store.snapshot(), store.queue(), store.game()]);
+    // Another person's game is dropped, as prepareForUser does for the snapshot.
+    const mine = game && stored && game.me.toLowerCase() === stored.data.me.toLowerCase() ? game : undefined;
+    setLocal({ stored, game: mine, queue, sync: { ...sync.state, notes: [...sync.state.notes] } });
   }, []);
 
   useEffect(() => {

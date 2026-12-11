@@ -1,9 +1,11 @@
 import { expect, test, vi } from "vitest";
-import type { Snapshot } from "./api";
+import type { Game, Snapshot } from "./api";
 import { memoryStore, type QueuedChange, type Store } from "./store";
+import { localDay } from "./due";
 import { createSync } from "./sync";
 
 const SNAPSHOT: Snapshot = { me: "maria", lists: [] };
+const GAME = { today: "2026-12-10", hero: { xp: 3 } } as unknown as Game;
 const at = "2026-09-28T12:00:00.000Z";
 
 type Answer = number | "network";
@@ -11,15 +13,17 @@ type Answer = number | "network";
 // A fake server: answers queued changes by path, and /api/sync with SNAPSHOT.
 function server(answers: Record<string, Answer> = {}) {
   const calls: string[] = [];
+  const gameCalls: string[] = []; // /api/game is kept apart so the task calls read as before
   const fetchFn = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
     const key = `${init?.method} ${path}`;
-    calls.push(key);
-    const answer = answers[key] ?? 200;
+    const isGame = key.startsWith("GET /api/game?");
+    (isGame ? gameCalls : calls).push(key);
+    const answer = answers[isGame ? "GET /api/game" : key] ?? 200;
     if (answer === "network") throw new TypeError("Failed to fetch");
-    const body = key === "GET /api/sync" ? JSON.stringify(SNAPSHOT) : "{}";
+    const body = key === "GET /api/sync" ? JSON.stringify(SNAPSHOT) : isGame ? JSON.stringify(GAME) : "{}";
     return new Response(answer === 204 ? null : body, { status: answer });
   });
-  return { fetchFn: fetchFn as unknown as typeof fetch, calls };
+  return { fetchFn: fetchFn as unknown as typeof fetch, calls, gameCalls };
 }
 
 async function queued(store: Store, ...changes: Omit<QueuedChange, "queuedAt">[]) {
@@ -152,10 +156,10 @@ test("one sync at a time, and a request during one runs it once more", async () 
   let inFlight = 0;
   let most = 0;
   let downloads = 0;
-  const fetchFn = (async () => {
+  const fetchFn = (async (path: RequestInfo | URL) => {
     inFlight++;
     most = Math.max(most, inFlight);
-    downloads++;
+    if (path === "/api/sync") downloads++; // the game's download follows each, one at a time too
     await new Promise((resolve) => setTimeout(resolve, 5));
     inFlight--;
     return new Response(JSON.stringify(SNAPSHOT), { status: 200 });
@@ -192,4 +196,44 @@ test("a store failure resolves with trouble and notifies listeners", async () =>
 
   expect(sync.state.connection).toBe("trouble");
   expect(listener).toHaveBeenCalledTimes(1);
+});
+
+test("after the task sync it saves the game, asked for the device's day", async () => {
+  const store = memoryStore();
+  const { fetchFn, gameCalls } = server();
+  await createSync(store, fetchFn).request();
+  expect(gameCalls).toEqual([`GET /api/game?today=${localDay(new Date())}`]);
+  const stored = await store.game();
+  expect(stored?.data).toEqual(GAME);
+  expect(stored?.me).toBe("maria");
+});
+
+test("a 404 from /api/game is ignored: no game, still online", async () => {
+  const store = memoryStore();
+  const sync = createSync(store, server({ "GET /api/game": 404 }).fetchFn);
+  await sync.request();
+  expect(await store.game()).toBeUndefined();
+  expect((await store.snapshot())?.data).toEqual(SNAPSHOT);
+  expect(sync.state.connection).toBe("online");
+});
+
+test("a 500 or a lost connection on /api/game keeps the old game and the state online", async () => {
+  for (const answer of [500, "network"] as const) {
+    const store = memoryStore();
+    const old = { data: { today: "2026-12-09" } as Game, me: "maria", syncedAt: "old" };
+    await store.saveGame(old);
+    const sync = createSync(store, server({ "GET /api/game": answer }).fetchFn);
+    await sync.request();
+    expect(await store.game()).toEqual(old);
+    expect(sync.state.connection).toBe("online");
+  }
+});
+
+test("the game isn't asked for when the task sync stops early", async () => {
+  const store = memoryStore();
+  const { fetchFn, gameCalls } = server({ "GET /api/sync": 500 });
+  const sync = createSync(store, fetchFn);
+  await sync.request();
+  expect(gameCalls).toEqual([]);
+  expect(sync.state.connection).toBe("trouble");
 });

@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, test } from "vitest";
-import type { Snapshot } from "./api";
+import type { Game, Snapshot } from "./api";
 import { memoryStore, openStore, prepareForUser, type Store } from "./store";
 
 let n = 0;
@@ -44,6 +44,19 @@ describe.each(kinds)("%s store", (_name, make) => {
     await store.clear();
     expect(await store.snapshot()).toBeUndefined();
     expect(await store.queue()).toEqual([]);
+  });
+
+  test("keeps the game apart from the snapshot, and clear removes it", async () => {
+    const store = make();
+    expect(await store.game()).toBeUndefined();
+    const game = { data: { today: "2026-12-10" } as Game, me: "maria", syncedAt: "t1" };
+    await store.saveSnapshot({ data: snap("maria"), syncedAt: "t" });
+    await store.saveGame(game);
+    await store.saveGame({ ...game, syncedAt: "t2" });
+    expect(await store.game()).toEqual({ ...game, syncedAt: "t2" });
+    expect((await store.snapshot())?.syncedAt).toBe("t");
+    await store.clear();
+    expect(await store.game()).toBeUndefined();
   });
 
   test("the same user logging in keeps the data", async () => {

@@ -1,6 +1,7 @@
 // Sends the unsent changes in order, then downloads /api/sync and stores it.
 // One sync at a time; asking for one while it runs makes it run once more afterwards.
-import type { Snapshot } from "./api";
+import type { Game, Snapshot } from "./api";
+import { localDay } from "./due";
 import type { Store } from "./store";
 import type { Connection } from "./view";
 
@@ -71,8 +72,21 @@ export function createSync(
     }
     const response = await call("GET", "/api/sync");
     if (!goOn(response)) return;
-    await store.saveSnapshot({ data: (await response.json()) as Snapshot, syncedAt: new Date().toISOString() });
+    const snapshot = (await response.json()) as Snapshot;
+    await store.saveSnapshot({ data: snapshot, syncedAt: new Date().toISOString() });
     state.connection = "online";
+    await fetchGame(snapshot.me);
+  }
+
+  // The Quest's copy. Never decides the connection state and never throws: the task sync is done.
+  async function fetchGame(me: string): Promise<void> {
+    try {
+      const response = await call("GET", `/api/game?today=${localDay(new Date())}`);
+      if (!response || !response.ok) return; // offline, 404 (an older server) or 5xx: keep the old copy
+      await store.saveGame({ data: (await response.json()) as Game, me, syncedAt: new Date().toISOString() });
+    } catch (error) {
+      console.warn("Game fetch failed", error);
+    }
   }
 
   function notify() {
