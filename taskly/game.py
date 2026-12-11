@@ -515,6 +515,35 @@ def plan(conn: sqlite3.Connection, user_id: int, day: str, add: list[dict], remo
     return day_of(conn, user_id, day)
 
 
+def add_quest(conn: sqlite3.Connection, user_id: int, day: str, task_id: str) -> dict:
+    """The page's "add to today's quests". On the day already (a resend, or a quest decided since): no change."""
+    if _planned(conn, user_id, day, task_id):
+        return day_of(conn, user_id, day)
+    return plan(conn, user_id, day, [{"task_id": task_id}], [])
+
+
+def remove_quest(conn: sqlite3.Connection, user_id: int, day: str, task_id: str) -> dict:
+    """The page's "take off today's quests"; the task stays. Not on the day (a resend, or its task is gone): no change."""
+    if not _planned(conn, user_id, day, task_id):
+        return day_of(conn, user_id, day)
+    return plan(conn, user_id, day, [], [task_id])
+
+
+def _planned(conn: sqlite3.Connection, user_id: int, day: str, task_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM day_quests WHERE day_id = ? AND task_id = ?",
+                        (_day_row(conn, user_id, day)["id"], task_id)).fetchone() is not None
+
+
+def _drop_gone(conn: sqlite3.Connection, day_id: int, *, clear: bool) -> None:
+    """An open day's undecided quests whose task was deleted leave it, as if taken off by hand: they could
+    never be finished, so the day could never clear. In the caller's transaction."""
+    gone = conn.execute(
+        """DELETE FROM day_quests WHERE day_id = ? AND task_id IS NULL AND outcome IS NULL
+           AND day_id IN (SELECT id FROM days WHERE closed_at IS NULL)""", (day_id,)).rowcount
+    if gone and clear:
+        _settle_day(conn, day_id)
+
+
 def _xp_today(conn: sqlite3.Connection, user_id: int, day: str) -> int:
     return conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_ledger WHERE user_id = ? AND day = ?", (user_id, day)).fetchone()[0]
 
@@ -540,6 +569,8 @@ def close_day(conn: sqlite3.Connection, user_id: int, day: str, resolutions: lis
         if conn.execute("SELECT 1 FROM trackers WHERE id = ? AND user_id = ?", (item["tracker_id"], user_id)).fetchone() is None:
             raise NotFound(f"No tracker {item['tracker_id']!r}")
         amounts.append((item["tracker_id"], amount))
+    with conn:
+        _drop_gone(conn, drow["id"], clear=False)  # the close below clears it
     open_quests = [q for q in _quest_rows(conn, drow["id"]) if q["outcome"] is None]
     by_task: dict[str, dict] = {}
     resolutions = resolutions or []
@@ -601,13 +632,18 @@ def _day_row_in(conn: sqlite3.Connection, user_id: int, day: str):
 
 
 def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
-    """Closes every day before yesterday that is still open (what it left undecided lapses), judges the weeks
-    of days closed in the last 4 weeks, expires earlier days' encounters and retires bosses whose task is gone."""
+    """Takes quests whose task is gone off the open days (which may clear them), closes every day before
+    yesterday that is still open (what it left undecided lapses), judges the weeks of days closed in the last 4 weeks, expires earlier days' encounters and retires bosses whose task is gone."""
     _check_day(today)
     cutoff = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
     since = (date.fromisoformat(today) - timedelta(days=28)).isoformat()
     stale = conn.execute("SELECT id FROM days WHERE user_id = ? AND closed_at IS NULL AND day < ?", (user_id, cutoff)).fetchall()
+    gone = conn.execute("""SELECT DISTINCT d.id, d.day FROM days d JOIN day_quests q ON q.day_id = d.id
+                           WHERE d.user_id = ? AND d.closed_at IS NULL AND q.task_id IS NULL AND q.outcome IS NULL""",
+                        (user_id,)).fetchall()
     with conn:
+        for row in gone:
+            _drop_gone(conn, row["id"], clear=row["day"] <= today)  # a later day may still get quests
         for row in stale:
             # Only if it is still open: a user's close landing meanwhile stays the user's.
             if conn.execute("UPDATE days SET closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), closed_by = 'auto' "

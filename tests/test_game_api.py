@@ -3,8 +3,9 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
-from conftest import add_user
+from conftest import PASSWORD, add_user, new_list, new_task
 from taskly import db, game
 
 DAY = "2026-12-10"
@@ -205,3 +206,63 @@ def test_cross_site_writes_are_refused(client, tracker, encounter):
                        headers=evil).status_code == 403
     assert client.patch(f"/api/encounters/{encounter}", json={"state": "done"}, headers=evil).status_code == 403
     assert client.patch("/api/game/settings", json={"daily_quest_count": 5}, headers=evil).status_code == 403
+
+
+# ---- the day's quests, from the page ----
+
+def quest_path(task, day=DAY):
+    return f"/api/game/days/{day}/quests/{task['id']}"
+
+
+@pytest.fixture
+def task(client):
+    return new_task(client, new_list(client)["id"])
+
+
+def test_the_page_adds_a_quest_and_a_retry_changes_nothing(client, task):
+    for _ in range(2):
+        r = client.put(quest_path(task))
+        assert r.status_code == 200
+        assert [(q["task_id"], q["title"], q["kind"], q["outcome"]) for q in r.json()["quests"]] == [(task["id"], "Milk", "quest", None)]
+    client.patch(f"/api/tasks/{task['id']}", json={"status": "done"})
+    day = client.get("/api/game", params={"today": DAY}).json()["day"]
+    assert day["quests"][0]["outcome"] == "done"
+
+
+def test_the_page_takes_a_quest_off_the_day_and_the_task_stays(client, task):
+    client.put(quest_path(task))
+    for _ in range(2):  # a retry, or one Claude took off meanwhile, is not an error
+        r = client.delete(quest_path(task))
+        assert r.status_code == 200 and r.json()["quests"] == []
+    assert [t["id"] for t in client.get("/api/sync").json()["lists"][0]["tasks"]] == [task["id"]]
+
+
+def test_a_quest_whose_task_was_deleted_is_still_taken_off_without_an_error(client, task):
+    client.put(quest_path(task))
+    client.delete(f"/api/tasks/{task['id']}")
+    assert client.delete(quest_path(task)).status_code == 200
+
+
+def test_quest_changes_that_cannot_apply_are_4xx(client, task, conn, uid, settings):
+    assert client.put(quest_path({"id": uuid4()})).status_code == 404
+    for day in ("2026-02-30", "9999-12-31", "soon"):
+        assert client.put(quest_path(task, day)).status_code == 422
+        assert client.delete(quest_path(task, day)).status_code == 422
+    client.put(quest_path(task))
+    client.patch(f"/api/tasks/{task['id']}", json={"status": "done"})
+    assert client.delete(quest_path(task)).status_code == 422  # done: it stays
+    other = new_task(client, task["list_id"], "Eggs")
+    game.close_day(conn, uid, DAY, [], None)
+    assert client.put(quest_path(other)).status_code == 422
+    assert client.put(quest_path(task)).status_code == 200  # on it already: a late retry asks for nothing
+    assert client.delete(quest_path(other)).status_code == 200
+
+
+def test_only_tasks_on_my_lists_can_be_my_quests(client, task, settings):
+    add_user(settings, "joe")
+    with_joe = TestClient(client.app)
+    assert with_joe.post("/api/login", json={"username": "joe", "password": PASSWORD}).status_code in (200, 204)
+    assert with_joe.put(quest_path(task)).status_code == 404
+    client.cookies.clear()
+    assert client.put(quest_path(task)).status_code == 401
+    assert client.delete(quest_path(task)).status_code == 401

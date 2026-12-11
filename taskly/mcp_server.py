@@ -524,6 +524,7 @@ def build(settings: Settings) -> MCPServer:
         today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
     ) -> dict:
         """Choose the day's quests: add tasks (or make new ones) and remove some. A closed day can't change.
+        The user also picks quests on the page: count the ones get_game shows before offering more.
         Returns the day with its quests."""
         user = _user.get()
         with connection() as conn:

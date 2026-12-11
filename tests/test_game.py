@@ -283,12 +283,60 @@ def test_closing_twice_replaces_only_the_summary(conn, uid):
         game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
 
 
-def test_a_quest_whose_task_is_gone_is_dropped_unnamed(conn, uid):
+def test_a_quest_whose_task_is_gone_needs_no_resolution(conn, uid):
     t = _task(conn, uid, "a")
     game.plan(conn, uid, D, [{"task_id": t, "area_id": None}], [])
     conn.execute("DELETE FROM tasks WHERE id = ?", (t,))
     conn.commit()
-    assert game.close_day(conn, uid, D, [], None)["quests"][0]["outcome"] == "dropped"
+    assert game.close_day(conn, uid, D, [], None)["quests"] == []
+
+
+def _delete(conn, *ids):
+    for task_id in ids:
+        assert tasks.delete_task(conn, task_id)
+
+
+def test_an_open_quest_whose_task_is_deleted_leaves_the_day_which_then_clears(conn, uid):
+    done, gone = _task(conn, uid, "a", True), _task(conn, uid, "b")
+    game.plan(conn, uid, D, [{"task_id": done}, {"task_id": gone}], [])
+    _delete(conn, gone)
+    s = game.state(conn, uid, D)
+    assert [q["title"] for q in s["day"]["quests"]] == ["a"]
+    assert s["day"]["verdict"] == "cleared" and s["day"]["cleared"] and s["hero"]["xp"] == 10
+    assert game.state(conn, uid, D)["hero"]["xp"] == 10  # paid once
+
+
+def test_closing_a_day_after_a_quests_task_is_deleted_clears_it_too(conn, uid):
+    done, gone = _task(conn, uid, "a", True), _task(conn, uid, "b")
+    game.plan(conn, uid, D, [{"task_id": done}, {"task_id": gone}], [])
+    _delete(conn, gone)
+    day = game.close_day(conn, uid, D, [], None)
+    assert day["cleared"] and day["xp_today"] == 10
+
+
+def test_a_day_whose_every_quest_was_deleted_is_not_cleared(conn, uid):
+    gone = _task(conn, uid, "a")
+    game.plan(conn, uid, D, [{"task_id": gone}], [])
+    _delete(conn, gone)
+    s = game.state(conn, uid, D)
+    assert s["day"]["quests"] == [] and not s["day"]["cleared"] and s["hero"]["xp"] == 0
+
+
+def test_a_done_quest_and_a_closed_days_quests_stay_when_their_tasks_are_deleted(conn, uid):
+    done, dropped = _task(conn, uid, "a", True), _task(conn, uid, "b")
+    game.plan(conn, uid, D, [{"task_id": done}, {"task_id": dropped}], [])
+    game.close_day(conn, uid, D, [{"task_id": dropped, "outcome": "drop"}], None)
+    _delete(conn, done, dropped)
+    assert [q["outcome"] for q in game.state(conn, uid, D)["day"]["quests"]] == ["done", "dropped"]
+
+
+def test_a_later_day_is_not_cleared_early_by_a_deleted_quest(conn, uid):
+    done, gone = _task(conn, uid, "a"), _task(conn, uid, "b")
+    game.plan(conn, uid, "2026-12-11", [{"task_id": done}, {"task_id": gone}], [])
+    tasks.update_task(conn, done, uid, status="done")
+    _delete(conn, gone)
+    game.state(conn, uid, D)
+    assert not game.day_of(conn, uid, "2026-12-11")["cleared"]
 
 
 def test_days_before_yesterday_close_themselves_and_their_quests_lapse(conn, uid):

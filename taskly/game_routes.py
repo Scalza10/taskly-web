@@ -1,7 +1,7 @@
-"""The quest layer's endpoints for the page: GET /api/game, tracker logs, encounters and settings.
+"""The quest layer's endpoints for the page: GET /api/game, the day's quests, tracker logs, encounters and settings.
 
-POST /api/trackers/{id}/logs and PATCH /api/encounters/{id} are queued by the page while offline and
-replayed later, so a change that can't be applied answers 404, 409 or 422, never a 5xx."""
+PUT and DELETE /api/game/days/{day}/quests/{task_id}, POST /api/trackers/{id}/logs and
+PATCH /api/encounters/{id} are queued by the page while offline and replayed later, so a change that can't be applied answers 404, 409 or 422, never a 5xx."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator
 from . import game
 from .auth import CurrentUser
 from .deps import Conn
-from .routes import DueDate, DueZone
+from .routes import DueDate, DueZone, task_for
 
 router = APIRouter()
 
@@ -66,6 +66,24 @@ class SettingsPatch(BaseModel):
 def get_game(user: CurrentUser, conn: Conn, today: DueDate | None = None) -> dict:
     try:
         return game.state(conn, user["id"], game.today_for(conn, user["id"], today))
+    except (game.GameError, game.NotFound, game.Conflict) as error:
+        raise _refuse(error) from None
+
+
+@router.put("/api/game/days/{day}/quests/{task_id}")
+def add_quest(day: DueDate, task_id: UUID, user: CurrentUser, conn: Conn) -> dict:
+    """The task becomes one of the day's quests. The day is the page's, so one sent late lands where it was meant."""
+    task = task_for(conn, task_id, user)
+    try:
+        return game.add_quest(conn, user["id"], day, task["id"])
+    except (game.GameError, game.NotFound, game.Conflict) as error:
+        raise _refuse(error) from None
+
+
+@router.delete("/api/game/days/{day}/quests/{task_id}")
+def remove_quest(day: DueDate, task_id: UUID, user: CurrentUser, conn: Conn) -> dict:
+    try:
+        return game.remove_quest(conn, user["id"], day, str(task_id))
     except (game.GameError, game.NotFound, game.Conflict) as error:
         raise _refuse(error) from None
 
