@@ -624,6 +624,7 @@ const MODEL = {
       id: "days", since: 12, x: 444, y: 1560,
       short: "one row per planned day",
       about: "A day the person planned quests for. It is open until the person closes it (`closed_by` `user`) or it is auto-closed (`auto`) when it is older than yesterday. A cleared day stays cleared.",
+      key: "Unique: `(user_id, day)`, so a person has one row per day.",
       columns: [
         { name: "id", sql: "INTEGER PRIMARY KEY AUTOINCREMENT" },
         { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
