@@ -765,3 +765,10 @@ def test_the_knight_app_is_offered_and_self_contained(client, token):
     assert tools["get_game"]["_meta"]["ui"]["resourceUri"] == uri
     assert tools["get_game"]["_meta"]["ui/resourceUri"] == uri
     assert "_meta" not in tools["plan_day"] or "ui" not in tools["plan_day"]["_meta"]
+
+
+def test_the_knight_app_reports_its_height_and_follows_the_hosts_theme(client, token):
+    # Without its height a host keeps the frame at a default one and cuts the card off (Duet, December 2026).
+    html = rpc(client, token, "resources/read", {"uri": "ui://taskly/knight.html"})["contents"][0]["text"]
+    assert "ui/notifications/size-changed" in html and "ResizeObserver" in html
+    assert "ui/notifications/host-context-changed" in html and "hostContext" in html
