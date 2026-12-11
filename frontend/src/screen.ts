@@ -1,6 +1,6 @@
-// Which screen the tabs show: Today (every list), List, Board or Focus (the chosen list). Kept on
-// this device, like the chosen list; a new one starts on List.
-export type Screen = "today" | "list" | "board" | "focus";
+// Which screen the tabs show: Today (every list), List, Board or Focus (the chosen list), or Quest
+// (the game, which needs no list). Kept on this device, like the chosen list; a new one starts on List.
+export type Screen = "today" | "list" | "board" | "focus" | "quest";
 
 const KEY = "taskly.screen";
 export const SCREENS: { screen: Screen; label: string }[] = [
@@ -8,6 +8,7 @@ export const SCREENS: { screen: Screen; label: string }[] = [
   { screen: "list", label: "List" },
   { screen: "board", label: "Board" },
   { screen: "focus", label: "Focus" },
+  { screen: "quest", label: "Quest" },
 ];
 
 export function savedScreen(): Screen {

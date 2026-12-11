@@ -1,0 +1,126 @@
+// The character sheet: the hero's level and each area's (Roman numerals) with a bar to the next level,
+// the Compound number (1.01 to the power of cleared days; it never goes down), the streak with its
+// shields and best, the bosses defeated lately, and the rewards the user set at levels. An unlocked
+// reward is claimed here; that goes straight to the server (PATCH /api/game/settings), so it needs a
+// connection, and a refusal shows the server's words under it.
+import { Lock, Shield } from "lucide-react";
+import { useState } from "react";
+import { api, ApiError, type Game, type GameReward } from "./api";
+import { sync } from "./device";
+import { roman, SHIELDS_MAX } from "./gameRules";
+import { levelLine } from "./questText";
+import { Meter } from "./TaskChecklist";
+
+type Props = { game: Game; online: boolean };
+
+export function CharacterSheet({ game, online }: Props) {
+  const { hero, areas, compound, streak } = game;
+  return (
+    <section className="card quest-card character-sheet" aria-labelledby="quest-sheet">
+      <div className="quest-card-head">
+        <h2 id="quest-sheet">Character</h2>
+      </div>
+      <div className="hero-line">
+        <span className="hero-level">{levelLine(hero.level, hero.roman)}</span>
+        <span className="hero-xp">{hero.xp} XP</span>
+      </div>
+      <Meter value={hero.into} max={hero.need} className="xp"
+             label={`${hero.into} of ${hero.need} XP to ${levelLine(hero.level + 1, roman(hero.level + 1))}`} />
+
+      <dl className="sheet-stats">
+        <div>
+          <dt>Compound</dt>
+          <dd className="stat-number">{compound.label}</dd>
+          <dd className="stat-note">{compound.cleared_days} {compound.cleared_days === 1 ? "day" : "days"} cleared</dd>
+        </div>
+        <div>
+          <dt>Streak</dt>
+          <dd className="stat-number">{streak.streak}</dd>
+          <dd className="stat-note">best {streak.best}</dd>
+        </div>
+        <div>
+          <dt>Shields</dt>
+          <dd className="shields" aria-label={`${streak.shields} of ${SHIELDS_MAX} shields`}>
+            {Array.from({ length: SHIELDS_MAX }, (_, i) => (
+              <Shield key={i} size={18} className={i < streak.shields ? "shield on" : "shield"} aria-hidden="true" />
+            ))}
+          </dd>
+        </div>
+      </dl>
+
+      {areas.length > 0 && (
+        <ul className="areas">
+          {areas.map((area) => (
+            <li key={area.id} className="area-row">
+              <span className="area-name">{area.emoji && <span aria-hidden="true">{area.emoji} </span>}{area.name}</span>
+              <span className="area-level">{levelLine(area.level, area.roman)}</span>
+              <Meter value={area.into} max={area.need} className="xp"
+                     label={`${area.name}: ${area.into} of ${area.need} XP to ${levelLine(area.level + 1, roman(area.level + 1))}`} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {game.trophies.length > 0 && (
+        <div>
+          <h3 className="quest-subhead">Bosses defeated</h3>
+          <ul className="trophies">
+            {game.trophies.map((boss) => <li key={boss.id}>{boss.title}</li>)}
+          </ul>
+        </div>
+      )}
+
+      {game.rewards.length > 0 && (
+        <div>
+          <h3 className="quest-subhead">Rewards</h3>
+          <ul className="rewards">
+            {game.rewards.map((reward) => <RewardRow key={reward.id} reward={reward} game={game} online={online} />)}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RewardRow({ reward, game, online }: { reward: GameReward; game: Game; online: boolean }) {
+  const [claiming, setClaiming] = useState(false);
+  const [claimed, setClaimed] = useState(false); // until the next download brings claimed_on
+  const [error, setError] = useState("");
+  const area = reward.area ? game.areas.find((a) => a.id === reward.area || a.name.toLowerCase() === reward.area!.toLowerCase()) : undefined;
+  const where = reward.area ? (area ? `${area.emoji ? `${area.emoji} ` : ""}${area.name}` : reward.area) : "Hero";
+
+  async function claim() {
+    setClaiming(true);
+    setError("");
+    try {
+      await api("PATCH", "/api/game/settings", { claim_reward: reward.id });
+      setClaimed(true);
+      void sync.request(); // brings the game back with the claim
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't reach the server. Try again when you're online.");
+    } finally {
+      setClaiming(false);
+    }
+  }
+
+  const done = reward.claimed_on || claimed;
+  return (
+    <li className={`reward ${reward.unlocked ? "unlocked" : "locked"}`}>
+      <span className="reward-text">
+        {!reward.unlocked && <Lock size={13} aria-label="locked" />}
+        {reward.text}
+      </span>
+      <span className="reward-level">{where} · {levelLine(reward.level, roman(reward.level))}</span>
+      {done ? (
+        <span className="chip chip-done">{reward.claimed_on ? `Claimed ${reward.claimed_on}` : "Claimed"}</span>
+      ) : reward.unlocked ? (
+        <button type="button" className="action" disabled={!online || claiming} onClick={() => void claim()}
+                title={online ? undefined : "Claiming needs a connection"}>
+          {claiming ? "Claiming…" : "Claim"}
+        </button>
+      ) : null}
+      {!done && reward.unlocked && !online && <span className="hint reward-note">Claiming needs a connection.</span>}
+      {error && <span className="error reward-note" role="alert">{error}</span>}
+    </li>
+  );
+}

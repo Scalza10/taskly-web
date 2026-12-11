@@ -1,14 +1,16 @@
-// Everything after logging in: the header, the Today, List, Board and Focus screens (the tabs),
+// Everything after logging in: the header, the Today, List, Board, Focus and Quest screens (the tabs),
 // search (over the screen while open), and on a phone the tab bar. The lists come from the device's
 // copy (works offline); task changes queue up and sync, list and member changes go straight to the
-// server and need a connection.
+// server and need a connection. The Quest draws the device's copy of the game with the queue on top.
 import { useEffect, useState, type ReactNode } from "react";
 import { BoardScreen } from "./BoardScreen";
 import { Empty } from "./Chrome";
 import { FocusScreen } from "./FocusScreen";
+import { applyGameQueue } from "./gameView";
 import { Header, TabBar } from "./Header";
 import { ListScreen } from "./ListScreen";
 import { pickList, savedList, saveList } from "./pickList";
+import { QuestScreen } from "./QuestScreen";
 import { savedScreen, saveScreen, type Screen } from "./screen";
 import { SearchScreen } from "./SearchScreen";
 import { StatusLine } from "./StatusLine";
@@ -102,6 +104,10 @@ export function ListsPage({ username, notes, onLogout, onSessionLost }: Props) {
           onSessionLost={onSessionLost}
         />
       );
+    } else if (screen === "quest") {
+      // The game needs no list, so this comes before the "No lists yet" guard.
+      const game = local.game && applyGameQueue(local.game.data, local.queue, view);
+      content = <QuestScreen game={game} lists={view.lists} local={local} enqueue={enqueue} />;
     } else if (!current) {
       content = (
         <div className="screen list-screen">

@@ -13,17 +13,23 @@ import { checkChange, stage } from "./stages";
 import { NotesText } from "./TaskNotes";
 import type { Enqueue } from "./useLocal";
 
-export function ProgressBar({ items, className = "" }: { items: ChecklistItem[]; className?: string }) {
-  const { done, total, percent } = progress(items);
+// A bar and "value/max": a checklist's steps ticked (ProgressBar) or a boss's HP (BossCard, class hp).
+export function Meter({ value, max, label, className = "" }: { value: number; max: number; label: string; className?: string }) {
+  const percent = max > 0 ? Math.min(100, Math.max(0, Math.round((value / max) * 100))) : 0;
   return (
-    <span className={`progress ${percent === 100 ? "full" : ""} ${className}`.trim()}>
-      <span className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
-            aria-label={`${done} of ${total} steps done`}>
+    <span className={["progress", percent === 100 && "full", className].filter(Boolean).join(" ")}>
+      <span className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}
+            aria-label={label}>
         <span className="progress-fill" style={{ width: `${percent}%` }} />
       </span>
-      <span className="progress-count">{done}/{total}</span>
+      <span className="progress-count">{value}/{max}</span>
     </span>
   );
+}
+
+export function ProgressBar({ items, className = "" }: { items: ChecklistItem[]; className?: string }) {
+  const { done, total } = progress(items);
+  return <Meter value={done} max={total} label={`${done} of ${total} steps done`} className={className} />;
 }
 
 type Props = { task: Task; title: string; enqueue: Enqueue; onClose: () => void };

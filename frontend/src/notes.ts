@@ -8,6 +8,9 @@ export type NotePart = { text: string; href?: string };
 const ADDRESS = /https?:\/\/[^\s<>"]+/gi;
 const TRAILING = /[.,;:!?'"]$/;
 
+// The rule for every link the page makes from text: http or https, and something after the "//".
+export const isWebAddress = (text: string): boolean => /^https?:\/\/./i.test(text);
+
 // A sentence's full stop, or the bracket around an address, isn't part of it; a bracket that opens
 // in the address (Wikipedia's "Mercury_(planet)") is.
 function trimEnd(address: string): string {
@@ -23,7 +26,7 @@ export function noteParts(text: string): NotePart[] {
   let from = 0;
   for (const match of text.matchAll(ADDRESS)) {
     const address = trimEnd(match[0]);
-    if (!/^https?:\/\/./i.test(address)) continue;
+    if (!isWebAddress(address)) continue;
     if (match.index > from) parts.push({ text: text.slice(from, match.index) });
     parts.push({ text: address, href: address });
     from = match.index + address.length;

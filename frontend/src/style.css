@@ -26,6 +26,12 @@
   --chip-done: #d7d3d3;
   --shadow-sm: 0 1px 2px rgb(45 43 43 / 0.14);
   --shadow-md: 0 3px 10px rgb(45 43 43 / 0.16);
+  /* The Quest tab: a quiet gold for levels and rewards, the night behind the campfire, the fire's glow
+     and a boss's HP bar. */
+  --quest-gold: #8a6418;
+  --quest-night: #2d3140;
+  --quest-fire: #e07a2e;
+  --hp: #a33a33;
 }
 
 /* Dark follows the device unless the header's button chose one (data-theme, see theme.ts).
@@ -53,6 +59,10 @@
     --chip-done: #3a3636;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.45);
     --shadow-md: 0 3px 10px rgb(0 0 0 / 0.5);
+    --quest-gold: #e2b85c;
+    --quest-night: #15171d;
+    --quest-fire: #f29a52;
+    --hp: #e86f63;
   }
 }
 :root[data-theme="dark"] {
@@ -77,6 +87,10 @@
   --chip-done: #3a3636;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.45);
   --shadow-md: 0 3px 10px rgb(0 0 0 / 0.5);
+  --quest-gold: #e2b85c;
+  --quest-night: #15171d;
+  --quest-fire: #f29a52;
+  --hp: #e86f63;
 }
 :root[data-theme="light"] { color-scheme: light; }
 
@@ -700,6 +714,135 @@ button.clear-done { align-self: flex-start; }
 .pebbles .pebble.filled { border-color: var(--brand); background: var(--brand); }
 .sessions-text { font-size: 14px; }
 
+/* ---------- Quest ---------- */
+
+/* One column on a phone; two from 900px (QuestScreen.tsx picks with useWide). Calm on purpose: the
+   Organic cards, a quiet gold for levels and rewards, and no countdowns. */
+.quest-screen { gap: 16px; padding: 12px 20px 24px; }
+.quest-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* The slot where Task 17 mounts the knight at the campfire (KnightScene); until then a quiet night and an ember. */
+.knight-slot {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse 45% 40% at 50% 95%, color-mix(in srgb, var(--quest-fire) 40%, transparent), transparent 70%),
+    var(--quest-night);
+}
+.knight-ember {
+  width: 26px;
+  height: 20px;
+  margin-bottom: 9%;
+  background: var(--quest-fire);
+  opacity: 0.85;
+  box-shadow: 0 0 26px 8px color-mix(in srgb, var(--quest-fire) 45%, transparent);
+}
+
+.quest-card { display: flex; flex-direction: column; gap: 12px; }
+.quest-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.card .quest-card-head h2 { margin: 0; font-size: 17px; }
+.quest-subhead { margin: 4px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.verdict { font-size: 12px; }
+.verdict-cleared { background: var(--tint-strong); color: var(--on-tint); }
+.verdict-rested { background: var(--chip-done); }
+.area-tag { max-width: 160px; padding: 1px 8px; overflow: hidden; border-radius: 999px; background: var(--ground); color: var(--soft); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The day's quests: a tick, the title, and under it the area, the list and any outcome. */
+.quest-rows { display: flex; flex-direction: column; }
+.quest-row {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  grid-template-areas: "check title" ". meta";
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--track);
+}
+.quest-row:first-child { border-top: 0; padding-top: 2px; }
+.quest-row .check { grid-area: check; }
+.quest-row .check[aria-checked="true"]:disabled { opacity: 1; }
+.quest-title { grid-area: title; min-width: 0; font-size: 15px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+.quest-row .quest-meta { grid-area: meta; }
+.quest-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.quest-meta:empty { display: none; }
+.quest-row.done .quest-title { text-decoration: line-through; opacity: 0.55; }
+.day-summary { font-size: 14px; color: var(--muted); white-space: pre-wrap; }
+
+/* Bosses: HP is the task's unticked steps. */
+.bosses, .encounters { display: flex; flex-direction: column; gap: 10px; }
+.boss-card, .encounter { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--track); border-radius: 18px; }
+.boss-card.can-open { cursor: pointer; }
+.boss-card.can-open:hover { border-color: var(--tint-line); }
+.boss-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.boss-title { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.boss-hp { display: flex; align-items: center; gap: 8px; }
+.boss-hp .progress { display: flex; flex: 1; }
+.hp-word { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--hp); }
+.progress.hp .progress-track, .progress.xp .progress-track { flex: 1; width: auto; height: 7px; }
+.progress.hp .progress-fill { background: var(--hp); }
+.progress.xp .progress-fill { background: var(--quest-gold); }
+.progress.hp .progress-count, .progress.xp .progress-count { color: var(--muted); font-size: 12px; }
+.boss-card .action, .encounter-actions .action, .reward .action { margin-left: 0; }
+.boss-card .action { align-self: flex-start; }
+
+/* Trackers: what's logged so far and the goal; +1, with Undo for a few seconds after. */
+.trackers, .rewards { display: flex; flex-direction: column; }
+.tracker-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--track); }
+.tracker-row:first-child, .reward:first-child { border-top: 0; padding-top: 2px; }
+.tracker-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.tracker-name { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.tracker-met { flex: none; color: var(--primary); }
+.tracker-goal { font-size: 12px; color: var(--muted); }
+.tracker-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.tracker-actions .text { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 13px; }
+.plus-one { gap: 2px; padding: 8px 14px 8px 11px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tracker-debrief { flex: none; max-width: 42%; font-size: 12px; font-style: italic; color: var(--muted); text-align: right; }
+
+/* Encounters: a link (http(s) only), what kind and how long, and Take, Done, 👍 and 👎. */
+.encounter { gap: 8px; }
+.encounter-title { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+a.encounter-title { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+a.encounter-title svg { vertical-align: -1px; }
+.encounter.done .encounter-title, .encounter.skipped .encounter-title, .encounter.expired .encounter-title { opacity: 0.6; }
+.encounter-why { font-size: 13px; color: var(--muted); }
+.encounter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.feedback { display: flex; gap: 4px; margin-left: auto; }
+.feedback-button { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--track); border-radius: 50%; font-size: 16px; filter: grayscale(1); opacity: 0.75; }
+.feedback-button:hover { border-color: var(--tint-line); }
+.feedback-button[aria-pressed="true"] { border-color: var(--primary); background: var(--tint); filter: none; opacity: 1; }
+
+/* The character sheet. */
+.hero-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.hero-level { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: var(--quest-gold); }
+.hero-xp { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.character-sheet > .progress { display: flex; }
+.sheet-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 0; }
+.sheet-stats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border-radius: 16px; background: var(--ground); }
+.sheet-stats dt { font-size: 12px; color: var(--muted); }
+.sheet-stats dd { margin: 0; }
+.stat-number { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-note { font-size: 11px; color: var(--muted); }
+.shields { display: flex; gap: 4px; padding-top: 4px; }
+.shield { color: var(--outline); }
+.shield.on { color: var(--quest-gold); fill: color-mix(in srgb, var(--quest-gold) 30%, transparent); }
+.areas { display: flex; flex-direction: column; gap: 10px; }
+.area-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; }
+.area-name { min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.area-level { font-size: 13px; font-weight: 600; color: var(--quest-gold); }
+.area-row .progress { display: flex; grid-column: 1 / -1; }
+.trophies { display: flex; flex-wrap: wrap; gap: 6px; }
+.trophies li { padding: 3px 10px; border-radius: 999px; background: var(--ground); color: var(--soft); font-size: 12px; }
+.reward { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--track); }
+.reward-text { display: inline-flex; flex: 1 1 160px; align-items: center; gap: 6px; min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.reward.locked .reward-text { color: var(--muted); }
+.reward-level { font-size: 12px; color: var(--muted); }
+.reward.unlocked .reward-level { font-weight: 600; color: var(--quest-gold); }
+.reward-note { flex-basis: 100%; font-size: 12px; }
+
 /* ---------- Desktop ---------- */
 
 @media (min-width: 900px) {
@@ -782,4 +925,20 @@ button.clear-done { align-self: flex-start; }
   .focus-task { padding: 11px 14px; font-size: 16px; }
   .pebbles { gap: 10px; }
   .pebbles .pebble { width: 40px; height: 38px; }
+
+  /* The Quest: the knight, the day and the encounters on the left; the sheet, bosses and trackers on the right. */
+  .quest-screen { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); align-items: start; gap: 24px; width: 100%; max-width: 1240px; margin: 0 auto; padding: 8px 48px 40px; }
+  .quest-col { gap: 20px; }
+  .knight-slot { border-radius: 28px; }
+  .quest-card { gap: 14px; padding: 22px 24px; border-radius: 28px; }
+  .card .quest-card-head h2 { font-size: 19px; }
+  .quest-title, .boss-title, .tracker-name, .encounter-title { font-size: 16px; }
+  .hero-level { font-size: 30px; }
+}
+
+/* Five tabs on the narrowest phones (360px): a little less room around the bar and its labels. */
+@media (max-width: 379px) {
+  .tabbar { padding-inline: 10px; }
+  .tabbar nav { gap: 2px; padding: 5px; }
+  .tabbar button { font-size: 13px; }
 }
