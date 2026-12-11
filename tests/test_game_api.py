@@ -115,7 +115,9 @@ def test_settings_change_and_return_the_profile(client):
     r = client.patch("/api/game/settings", json={"time_zone": "Europe/Paris", "daily_quest_count": 4,
                                                   "settings": {"nudges": "off"}})
     assert r.status_code == 200
-    assert r.json() == {"time_zone": "Europe/Paris", "daily_quest_count": 4, "settings": {"nudges": "off"}}
+    body = r.json()
+    assert body["time_zone"] == "Europe/Paris" and body["daily_quest_count"] == 4
+    assert body["settings"]["nudges"] == "off" and body["settings"]["debrief_at"] == "20:00"  # defaults filled in
     assert client.patch("/api/game/settings", json={}).json()["daily_quest_count"] == 4
 
 

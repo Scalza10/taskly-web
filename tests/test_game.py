@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -13,8 +14,17 @@ def uid(settings, conn):
 
 def test_a_new_profile_has_three_quests_and_no_zone(conn, uid):
     p = game.profile(conn, uid)
-    assert p["time_zone"] is None and p["daily_quest_count"] == 3 and p["settings"] == {}
+    assert p["time_zone"] is None and p["daily_quest_count"] == 3
     assert conn.execute("SELECT COUNT(*) FROM game_profiles").fetchone()[0] == 1
+
+
+def test_a_fresh_profile_shows_every_setting_with_its_default(conn, uid):
+    s = game.state(conn, uid, "2026-12-10")["settings"]
+    assert s == {"nudges": "normal", "quiet_hours": None, "season": None, "rest_days": [], "encounters_per_day": 2,
+                 "debrief_at": "20:00", "rewards": []}
+    assert conn.execute("SELECT settings FROM game_profiles").fetchone()[0] == "{}"  # storage keeps only what was set
+    game.update_profile(conn, uid, settings={"nudges": "off"})
+    assert conn.execute("SELECT settings FROM game_profiles").fetchone()[0] == '{"nudges": "off"}'
 
 
 def test_today_uses_the_given_day_then_the_zone_then_utc(conn, uid, monkeypatch):
@@ -33,7 +43,7 @@ def test_today_uses_the_given_day_then_the_zone_then_utc(conn, uid, monkeypatch)
 def test_settings_merge_and_refuse_unknown_keys(conn, uid):
     game.update_profile(conn, uid, settings={"nudges": "off"})
     p = game.update_profile(conn, uid, settings={"debrief_at": "21:30"}, daily_quest_count=4)
-    assert p["settings"] == {"nudges": "off", "debrief_at": "21:30"} and p["daily_quest_count"] == 4
+    assert p["settings"]["nudges"] == "off" and p["settings"]["debrief_at"] == "21:30" and p["settings"]["rest_days"] == [] and p["daily_quest_count"] == 4
     for bad in ({"colour": "red"}, {"encounters_per_day": 3}):
         with pytest.raises(game.GameError):
             game.update_profile(conn, uid, settings=bad)
@@ -41,7 +51,7 @@ def test_settings_merge_and_refuse_unknown_keys(conn, uid):
         game.update_profile(conn, uid, time_zone="Mars/Olympus")
     with pytest.raises(game.GameError):
         game.update_profile(conn, uid, daily_quest_count=0)
-    assert game.profile(conn, uid)["settings"] == {"nudges": "off", "debrief_at": "21:30"}
+    assert json.loads(conn.execute("SELECT settings FROM game_profiles").fetchone()[0]) == {"nudges": "off", "debrief_at": "21:30"}
 
 
 def test_areas_are_found_by_name_in_any_case_and_renamed(conn, uid):

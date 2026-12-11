@@ -83,6 +83,14 @@ def _profile_dict(row) -> dict:
 
 
 def profile(conn: sqlite3.Connection, user_id: int) -> dict:
+    """The profile with its settings' defaults filled in, so clients never see a missing field. Storage keeps
+    only what was set (`_stored_profile`)."""
+    out = _stored_profile(conn, user_id)
+    out["settings"] = GameSettings.model_validate(out["settings"]).model_dump(mode="json")
+    return out
+
+
+def _stored_profile(conn: sqlite3.Connection, user_id: int) -> dict:
     row = conn.execute("SELECT * FROM game_profiles WHERE user_id = ?", (user_id,)).fetchone()
     if row is None:
         with conn:
@@ -117,7 +125,7 @@ def _today_readonly(conn: sqlite3.Connection, user_id: int) -> str:
 
 def update_profile(conn: sqlite3.Connection, user_id: int, *, time_zone: str | None = None,
                    daily_quest_count: int | None = None, settings: dict | None = None) -> dict:
-    current = profile(conn, user_id)
+    current = _stored_profile(conn, user_id)
     if time_zone is not None:
         from taskly.routes import _time_zone  # imported here to avoid a cycle
         try:

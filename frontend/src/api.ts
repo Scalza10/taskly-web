@@ -24,10 +24,8 @@ export type Me = { username: string };
 // GET /api/game?today=YYYY-MM-DD: the Quest's state, field for field as game.state makes it.
 export type Level = { level: number; into: number; need: number };
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
-export type GameReward = {
-  id: string; level: number; area: string | null; text: string;
-  claimed_on: string | null; unlocked: boolean;
-};
+export type StoredReward = { id: string; level: number; area: string | null; text: string; claimed_on: string | null };
+export type GameReward = StoredReward & { unlocked: boolean }; // state.rewards adds whether its level is reached
 export type GameSettings = {
   nudges: "off" | "light" | "normal" | "eager";
   quiet_hours: { start: string; end: string } | null;
@@ -35,7 +33,7 @@ export type GameSettings = {
   rest_days: Weekday[];
   encounters_per_day: number;
   debrief_at: string; // "20:00"
-  rewards: GameReward[];
+  rewards: StoredReward[];
 };
 export type AreaPeriod = { quests_done: number; xp: number };
 export type GameArea = Level & {
