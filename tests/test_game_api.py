@@ -36,6 +36,7 @@ def test_game_answers_the_state(client, tracker):
     assert [t["name"] for t in body["trackers"]] == ["Water"]
     assert client.get("/api/game").status_code == 200  # today from the profile
     assert client.get("/api/game", params={"today": "2026-02-30"}).status_code == 422
+    assert client.get("/api/game", params={"today": "9999-12-31"}).status_code == 422
 
 
 def test_a_log_is_201_then_200_on_retry(client, tracker):
@@ -69,7 +70,7 @@ def test_someone_elses_tracker_is_404(client, tracker, settings):
 
 @pytest.mark.parametrize("body", [
     {"amount": 0}, {"amount": 100001}, {"amount": -100001}, {"amount": "lots"}, {"amount": 1.5}, {"amount": True},
-    {"amount": 10**30}, {"day": "2026-02-30"}, {"day": "tomorrow"}, {"id": "nope"}, {"id": None}, {"day": None},
+    {"amount": 10**30}, {"day": "2026-02-30"}, {"day": "9999-12-31"}, {"day": "0001-01-01"}, {"day": "tomorrow"}, {"id": "nope"}, {"id": None}, {"day": None},
 ])
 def test_a_bad_log_body_is_422(client, tracker, body):
     assert log(client, tracker, **body).status_code == 422
@@ -124,8 +125,7 @@ def test_settings_change_and_return_the_profile(client):
     {"settings": {"rewards": "x"}}, {"claim_reward": 5}, {"claim_reward": "nothing"},
 ])
 def test_bad_settings_are_never_5xx(client, body):
-    assert client.patch("/api/game/settings", json=body).status_code in (404, 409, 422)
-    assert client.patch("/api/game/settings", json=body).status_code != 500
+    assert client.patch("/api/game/settings", json=body).status_code == 422
 
 
 def test_a_reward_is_claimed_only_when_unlocked(client):

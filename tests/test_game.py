@@ -647,3 +647,15 @@ def test_an_at_most_trackers_day_hit_needs_a_day_the_user_closed(conn, uid):
     assert game.state(conn, uid, D)["trackers"][0]["day_hit"] is False
     game.close_day(conn, uid, "2026-12-11", [], None)
     assert game.state(conn, uid, "2026-12-11")["trackers"][0]["day_hit"] is True
+
+
+@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31", "1899-12-31", "3000-01-01"])
+def test_days_outside_1900_to_2999_are_refused(conn, uid, day):
+    tid = game.set_tracker(conn, uid, "Water", unit="count", direction="at_least", target=8, period="day")["id"]
+    with pytest.raises(game.GameError):
+        game._check_day(day)
+    with pytest.raises(game.GameError):
+        game.log_tracker(conn, uid, tid, 1, day)
+    with pytest.raises(game.GameError):
+        game.today_for(conn, uid, day)
+    assert game._check_day("1900-01-01") == "1900-01-01" and game._check_day("2999-12-31") == "2999-12-31"

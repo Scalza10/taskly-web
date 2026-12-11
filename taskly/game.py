@@ -64,9 +64,9 @@ class GameSettings(BaseModel):
 
 
 def _check_day(day: str) -> str:
-    """Only a calendar date written 2026-12-10; ISO week dates and the like are refused."""
+    """Only a calendar date written 2026-12-10, in years 1900 to 2999 (week maths overflows at the extremes)."""
     try:
-        if date.fromisoformat(day).isoformat() != day:
+        if date.fromisoformat(day).isoformat() != day or not 1900 <= int(day[:4]) <= 2999:
             raise ValueError
     except (ValueError, TypeError):
         raise GameError("day must be a date like 2026-12-10") from None
