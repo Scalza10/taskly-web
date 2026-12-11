@@ -316,6 +316,10 @@ The Quest tools (they join the lists' tools above; the same sign-in, and they wo
 `today`, your date, as the task tools do (one more than a day ahead of UTC's date is refused, so a wrong clock or year can't close your real days); `plan_day` and `close_day` also take `day`. The tables are `game_profiles`, `areas`, `days`,
 `day_quests`, `bosses`, `trackers`, `tracker_logs`, `encounters` and `xp_ledger` (schema 12; schema 13 adds `days.planned_at`).
 
+In an app that shows MCP Apps (Claude, and Duet on a phone), `get_game`, `plan_day` and `close_day`
+come with a card: the knight at his campfire, the level and the day's verdict, the day's quests and
+the bosses' health. It is a picture of that moment: ask again after finishing something.
+
 ### The Quest tab
 
 The page's fifth tab shows the same game without a chat. It needs no list, so it works before you
@@ -368,6 +372,7 @@ taskly/
   repeats.py    repeating tasks: the rules (a part of RRULE) and the next one's due date
   checklist.py  checklists: how ticking a step moves the task (the same cases as the page's checklist.ts)
   game_rules.py the Quest's rules, pure: levels, XP amounts, streaks, tracker weeks (cases in frontend/src/game.cases.json, shared with the page's gameRules.ts)
+  mcp_app.py, knight_card.html   the knight's card in Claude and Duet, and its page
   game.py       the Quest: profiles, areas, trackers, days and quests, bosses, encounters, XP, and the whole game's state
   snapshot.py   what a user can see (GET /api/sync)
   admin.py      python -m taskly.admin: create and manage accounts
