@@ -89,7 +89,7 @@
   };
   var FIRE = {embers: 0.55, steady: 1, roaring: 1.25};
   var WON = {day: ["Day complete", 2500], boss: ["Boss defeated", 4200], tracker: ["week done", 2500]}; // and how long each plays (celebrations.ts)
-  var VERDICT = {cleared: "Cleared ✅", open: "In progress", rested: "Rested 🔥"};
+  var VERDICT = {cleared: "Cleared ✅", open: "In progress", rested: "Rested 🔥", done: "All done"};
   var OUTCOME = {carried: "Carried", rescheduled: "Moved", dropped: "Dropped", lapsed: "Lapsed"};
   var ROWS = 8;
   var root = document.documentElement, state = null, tick = 0, ready = false, sent = "", onScreen = true;
@@ -301,7 +301,7 @@
   function describe() {
     var day = state.day, quests = day.quests || [], other = day.day !== state.today, areas = {};
     (state.areas || []).forEach(function (area) { areas[area.id] = area; });
-    var planned = quests.length > 0, verdict = day.cleared ? "cleared" : day.verdict;
+    var planned = quests.length > 0, verdict = day.cleared ? "cleared" : day.verdict === "cleared" ? "done" : day.verdict; // all done, not paid yet
     var word = verdict === "open" && day.day > state.today ? "Planned" : VERDICT[verdict];
     say(["Level " + state.hero.level, state.knight.chapter, other ? dayName(day.day) : "", planned || day.closed ? word : ""].filter(Boolean).join(" · "));
     note.textContent = planned ? "" : other ? "No quests planned." : day.closed ? "No quests today." : "No quests yet today.";

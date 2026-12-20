@@ -13,7 +13,7 @@ import { CloseDay } from "./CloseDay";
 import { localDay } from "./due";
 import { areaLabel, areaOptions, Select } from "./QuestFields";
 import { questChange } from "./questMarks";
-import { afterDebrief, verdictText } from "./questText";
+import { afterDebrief, dayVerdictText } from "./questText";
 import { stage, statusChange } from "./stages";
 import type { Enqueue } from "./useLocal";
 
@@ -78,7 +78,7 @@ export function DayPanel({ game, tasks, lists, enqueue, now, online }: Props) {
     <section className="card quest-card day-panel" aria-labelledby="quest-day">
       <div className="quest-card-head">
         <h2 id="quest-day">Today's quests</h2>
-        {quests.length > 0 && <span className={`chip verdict verdict-${day.verdict}`}>{verdictText(day.verdict)}</span>}
+        {quests.length > 0 && <span className={`chip verdict verdict-${day.verdict === "cleared" && !day.cleared ? "done" : day.verdict}`}>{dayVerdictText(day)}</span>}
       </div>
       {quests.length > 0 ? (
         <ul className="quest-rows">{quests.map((q) => row(q, q.outcome))}</ul>

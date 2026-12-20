@@ -730,7 +730,8 @@ def _day_row_in(conn: sqlite3.Connection, user_id: int, day: str):
 
 def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
     """Takes quests whose task is gone off the open days (which may clear them), closes every day before
-    yesterday that is still open (what it left undecided lapses), judges the weeks of days closed in the last 4 weeks,
+    yesterday that is still open (what it left undecided lapses), clears the planned days up to today whose
+    quests are all done, judges the weeks of days closed in the last 4 weeks,
     expires earlier days' encounters, fails overdue bosses and retires bosses whose task is gone."""
     _check_day(today)
     cutoff = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
@@ -750,6 +751,11 @@ def settle(conn: sqlite3.Connection, user_id: int, today: str) -> None:
             conn.execute("UPDATE day_quests SET outcome = 'lapsed', resolved_at = ? WHERE day_id = ? AND outcome IS NULL",
                          (_stamp(), row["id"]))
             _settle_day(conn, row["id"])
+        # A planned day whose quests were all finished before it began (the hook leaves a later day alone)
+        # pays once its date comes, so a day the page shows as done doesn't wait for the close to pay.
+        for row in conn.execute("SELECT id FROM days WHERE user_id = ? AND closed_at IS NULL AND cleared_at IS NULL "
+                                "AND planned_at IS NOT NULL AND day <= ?", (user_id, today)).fetchall():
+            _settle_day(conn, row["id"], planned_only=True)
         closed = [r["day"] for r in conn.execute(
             "SELECT day FROM days WHERE user_id = ? AND closed_at IS NOT NULL AND day >= ? AND day < ? ORDER BY day",
             (user_id, since, today))]

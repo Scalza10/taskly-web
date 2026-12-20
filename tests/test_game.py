@@ -252,6 +252,30 @@ def test_finishing_today_does_not_clear_tomorrow(conn, uid, monkeypatch):
     assert _xp_sum(conn, uid) == 10
 
 
+def test_a_planned_day_finished_before_it_began_pays_once_its_date_comes(conn, uid, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 10, 23)  # the evening before: tomorrow planned, and its quest done tonight
+    t = _task(conn, uid, "fountain")
+    game.plan(conn, uid, "2026-12-11", [{"task_id": t, "area_id": None}], [])
+    tasks.update_task(conn, t, uid, status="done")
+    assert not game.day_of(conn, uid, "2026-12-11")["cleared"] and _xp_sum(conn, uid) == 0
+    assert not game.state(conn, uid, D)["day"]["cleared"]  # loading the game the same evening pays nothing yet
+    assert _xp_sum(conn, uid) == 0
+    day = game.state(conn, uid, "2026-12-11")["day"]  # the next morning
+    assert day["cleared"] and not day["closed"] and _xp_sum(conn, uid) == 10
+    game.state(conn, uid, "2026-12-11")
+    assert _xp_sum(conn, uid) == 10  # once
+
+
+def test_loading_the_game_leaves_an_unplanned_carry_only_day_unpaid(conn, uid, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 11)
+    x = _task(conn, uid, "x")
+    game.plan(conn, uid, D, [{"task_id": x, "area_id": None}], [])
+    game.close_day(conn, uid, D, [{"task_id": x, "outcome": "carry"}], None)
+    tasks.update_task(conn, x, uid, status="done")
+    day = game.state(conn, uid, "2026-12-11")["day"]
+    assert day["verdict"] == "cleared" and not day["cleared"] and _xp_sum(conn, uid) == 0  # its plan may still add quests
+
+
 def test_a_carry_only_day_closed_by_the_user_with_its_quest_done_is_cleared(conn, uid, monkeypatch):
     _clock(monkeypatch, 2026, 12, 11)
     x = _task(conn, uid, "x")

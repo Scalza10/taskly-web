@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tracker } from "./api";
-import { afterDebrief, encounterHref, levelLine, trackerGoal, trackerSoFar, verdictText } from "./questText";
+import { afterDebrief, encounterHref, levelLine, trackerGoal, trackerSoFar, dayVerdictText, verdictText } from "./questText";
 
 test("an encounter's link is only ever http or https", () => {
   expect(encounterHref("https://example.com/read?x=1")).toBe("https://example.com/read?x=1");
@@ -19,6 +19,13 @@ test("the day's verdict in words, never a count", () => {
   expect(verdictText("cleared")).toBe("Cleared ✅");
   expect(verdictText("open")).toBe("In progress");
   expect(verdictText("rested")).toBe("Rested 🔥");
+});
+
+test("a day is Cleared only once the server cleared it; all done before that is All done", () => {
+  expect(dayVerdictText({ verdict: "cleared", cleared: true })).toBe("Cleared ✅");
+  expect(dayVerdictText({ verdict: "cleared", cleared: false })).toBe("All done");
+  expect(dayVerdictText({ verdict: "open", cleared: false })).toBe("In progress");
+  expect(dayVerdictText({ verdict: "rested", cleared: false })).toBe("Rested 🔥");
 });
 
 test("a level in Roman numerals", () => {

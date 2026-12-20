@@ -24,6 +24,13 @@ export function verdictText(verdict: Verdict): string {
   return VERDICTS[verdict];
 }
 
+// The chip over the day's quests: "Cleared" only once the server has cleared (and paid) the day. Every
+// quest done on a day not cleared yet (one nobody planned, or not begun) is "All done": it pays when it's
+// planned, when its date comes or when it's closed.
+export function dayVerdictText(day: { verdict: Verdict; cleared: boolean }): string {
+  return day.verdict === "cleared" && !day.cleared ? "All done" : VERDICTS[day.verdict];
+}
+
 // "10 pages", "1 page", "30 min", "3" (a count or a yes/no is just the number).
 const UNITS: Record<Tracker["unit"], [string, string] | null> = {
   count: null, yesno: null, minutes: ["min", "min"], reps: ["rep", "reps"], pages: ["page", "pages"],
