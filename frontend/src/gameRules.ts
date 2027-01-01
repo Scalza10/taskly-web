@@ -97,7 +97,24 @@ export function dayAwards(dayId: number, doneAreas: (string | null)[]): Award[] 
   return awards;
 }
 
-export const bossXp = (steps: number): number => Math.min(BOSS_MAX_XP, BOSS_BASE_XP + BOSS_STEP_XP * steps);
+export type BossDifficulty = "easy" | "medium" | "hard";
+export const BOSS_DIFFICULTIES: [BossDifficulty, string][] = [
+  ["easy", "Easy · 0.5× XP"],
+  ["medium", "Medium · 1× XP"],
+  ["hard", "Hard · 1.5× XP"],
+];
+
+export function isBossDifficulty(value: string): value is BossDifficulty {
+  return value === "easy" || value === "medium" || value === "hard";
+}
+
+export function bossXp(steps: number, difficulty: BossDifficulty = "medium"): number {
+  const base = Math.min(BOSS_MAX_XP, BOSS_BASE_XP + BOSS_STEP_XP * steps);
+  if (difficulty === "easy") return Math.ceil(base / 2);
+  if (difficulty === "medium") return base;
+  if (difficulty === "hard") return Math.ceil(base * 1.5);
+  throw new Error("difficulty must be easy, medium or hard");
+}
 
 // "2026-W50": the ISO week (Monday first; the week with the year's first Thursday is week 1).
 export function isoWeek(day: string): string {

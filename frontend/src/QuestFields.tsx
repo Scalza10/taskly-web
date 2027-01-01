@@ -13,13 +13,13 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <label className="field"><span className="field-label">{label}</span>{children}</label>;
 }
 
-type SelectProps = { value: string; options: [value: string, label: string][]; onChange: (value: string) => void; label?: string };
+type SelectProps = { value: string; options: [value: string, label: string][]; onChange: (value: string) => void; label?: string; disabled?: boolean };
 
 // label: for one that stands alone (in a Field the field's own label names it).
-export function Select({ value, options, onChange, label }: SelectProps) {
+export function Select({ value, options, onChange, label, disabled }: SelectProps) {
   return (
     <span className="select">
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
       </select>
       <ChevronDown size={14} strokeWidth={2.5} aria-hidden="true" />

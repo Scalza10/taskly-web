@@ -73,7 +73,7 @@ something, that isn't the user asking.
 The Quest: each day the user picks a few tasks as quests, and closes the day in the evening, deciding for each open \
 quest to carry it to tomorrow, reschedule it or drop it. XP comes only from closures: a cleared day, a defeated boss, a \
 tracker's weekly target met. One finished task earns none, so never promise it. A boss is a task whose checklist steps \
-are its health.
+are its health; its easy, medium or hard difficulty scales boss XP by 0.5x, 1x or 1.5x, rounded up.
 
 Skills are instructions for a kind of request. Before a morning brief, planning or closing a day, or when the user is \
 stuck on or avoiding something, read the one that fits with read_skill, once per conversation, and follow it as far as \
@@ -190,7 +190,7 @@ def _seen(reach: Reach, name: str, args: dict, answer: dict, list_id: str | None
         bosses = {row["id"]: row["task_id"] for row in reach.conn.execute(
             "SELECT id, task_id FROM bosses WHERE user_id = ?", (reach.user_id,))}
         return {**{key: answer[key] for key in RECAP},
-                "bosses": [{key: boss[key] for key in ("title", "area_id", "steps", "xp", "day")}
+                "bosses": [{key: boss[key] for key in ("title", "area_id", "steps", "difficulty", "xp", "day")}
                            for boss in answer["bosses"] if reach.ours(bosses.get(boss["id"]))]}
     if name in ("log_tracker", "set_area", "set_tracker"):
         return answer
@@ -350,6 +350,8 @@ def describe(reach: Reach, name: str, args: dict) -> dict:
                 details.append("Steps: " + "; ".join(args["steps"]))
             if args.get("time_limit_hours"):
                 details.append(f"Time limit: {args['time_limit_hours']} hours")
+            if args.get("difficulty"):
+                details.append(f"Difficulty: {args['difficulty']}")
     elif name in ("set_area", "set_tracker"):
         kind = name.removeprefix("set_")
         find = game.find_area if kind == "area" else game.find_tracker

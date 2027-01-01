@@ -43,7 +43,7 @@ def test_awards(case):
 
 @named("boss_xp")
 def test_boss_xp(case):
-    assert game_rules.boss_xp(case["in"]) == case["out"]
+    assert game_rules.boss_xp(**case["in"]) == case["out"]
 
 
 @named("iso_week")

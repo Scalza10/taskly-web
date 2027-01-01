@@ -1,5 +1,5 @@
 // Talks to the FastAPI backend. JSON in and out; errors become ApiError with the HTTP status.
-import type { HeroClass } from "./gameRules";
+import type { BossDifficulty, HeroClass } from "./gameRules";
 import { readLines } from "./lines";
 
 // new → progress (in progress) → done. done is status === "done", kept for older pages and agents.
@@ -63,6 +63,7 @@ export type Boss = {
   id: string; task_id?: string | null; title: string; area_id: string; status: "active" | "defeated" | "retired" | "failed";
   hp: number; max_hp: number; started_on: string; ended_at: string | null;
   deadline_at?: string | null;
+  difficulty?: BossDifficulty; // missing in a copy from a server from before boss difficulty
   fell?: boolean; // the view's: its task is done here, and the server hasn't answered yet (gameView)
 };
 export type Tracker = {
@@ -117,7 +118,7 @@ export type Recap = {
   hero: LevelChange & { class: HeroClass };
   classes: (LevelChange & { class: HeroClass })[]; // the ones that earned XP that week
   areas: (LevelChange & { id: string; name: string; emoji: string; quests_done: number })[];
-  bosses: { id: string; title: string; area_id: string; steps: number | null; xp: number; day: string }[];
+  bosses: { id: string; title: string; area_id: string; steps: number | null; difficulty?: BossDifficulty; xp: number; day: string }[];
   trackers: (Pick<Tracker, "id" | "name" | "unit" | "direction" | "period" | "target" | "week_days"> & { total: number; hits: number; met: boolean; xp: number })[];
   encounters_done: number;
   new_props: string[];

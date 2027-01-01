@@ -4,10 +4,11 @@
 import { ChevronDown, Timer } from "lucide-react";
 import { useState } from "react";
 import type { Boss, GameArea, Task } from "./api";
-import { areaLabel, AskTwice } from "./QuestFields";
+import { areaLabel, AskTwice, Field, Select } from "./QuestFields";
 import { ChecklistEditor, Meter } from "./TaskChecklist";
 import { useGameCall } from "./useGameCall";
 import type { Enqueue } from "./useLocal";
+import { BOSS_DIFFICULTIES, isBossDifficulty } from "./gameRules";
 
 type Props = { boss: Boss; area: GameArea | undefined; task: Task | undefined; online: boolean; now: Date; open: boolean; enqueue: Enqueue; onToggle: () => void; onFocus: (taskId: string) => void };
 
@@ -16,6 +17,7 @@ export function BossCard({ boss, area, task, online, now, open, enqueue, onToggl
   const [timerEditHours, setTimerEditHours] = useState("");
   const [editingTimer, setEditingTimer] = useState(false);
   const server = useGameCall();
+  const difficulty = boss.difficulty ?? "medium";
   const timer = boss.status === "active" && boss.deadline_at ? timeLeft(boss.deadline_at, now) : null;
   const overdue = boss.status === "failed" || !!timer?.expired;
   const parsedRetakeLimit = retakeTimeLimitHours === "" ? null : Number(retakeTimeLimitHours);
@@ -43,6 +45,7 @@ export function BossCard({ boss, area, task, online, now, open, enqueue, onToggl
     <li className={["boss-card", open && "open", task?.pending && "pending"].filter(Boolean).join(" ")}>
       <button type="button" className="boss-head" aria-expanded={open} onClick={onToggle}>
         <span className="boss-title">{boss.title}</span>
+        <span className={`difficulty-tag difficulty-${difficulty}`}>{difficulty}</span>
         {area && <span className="area-tag" title={area.name}>{areaLabel(area)}</span>}
         <ChevronDown size={18} aria-hidden="true" />
       </button>
@@ -50,6 +53,16 @@ export function BossCard({ boss, area, task, online, now, open, enqueue, onToggl
         <span className="hp-word" aria-hidden="true">HP</span>
         <Meter value={boss.hp} max={boss.max_hp} label={`HP ${boss.hp}/${boss.max_hp}`} className="hp" />
       </div>
+      {open && boss.status === "active" && boss.task_id && (
+        <Field label="Difficulty">
+          <Select value={difficulty} options={BOSS_DIFFICULTIES} disabled={!online || server.busy}
+            onChange={(value) => {
+              if (isBossDifficulty(value)) {
+                void server.call("PATCH", `/api/bosses/${boss.task_id}/difficulty`, { difficulty: value });
+              }
+            }} />
+        </Field>
+      )}
       {overdue ? (
         <p className="boss-deadline expired">Overdue — retake this boss to continue.</p>
       ) : timer ? <p className="boss-deadline">{timer.text}</p> : null}

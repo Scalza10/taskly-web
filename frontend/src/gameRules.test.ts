@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import cases from "./game.cases.json";
 import {
   armorTier,
+  type BossDifficulty,
   bossXp,
   chapter,
   compound,
@@ -41,8 +42,8 @@ test.each(cases.awards)("awards: $name", ({ in: i, out }) => {
   expect(dayAwards(i.day_id, i.done_areas)).toEqual(out);
 });
 
-test.each(cases.boss_xp)("boss xp: $name", ({ in: steps, out }) => {
-  expect(bossXp(steps)).toBe(out);
+test.each(cases.boss_xp)("boss xp: $name", ({ in: { steps, difficulty }, out }) => {
+  expect(bossXp(steps, difficulty as BossDifficulty)).toBe(out);
 });
 
 test.each(cases.iso_week)("iso week: $name", ({ in: day, out }) => {

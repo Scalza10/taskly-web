@@ -421,6 +421,11 @@ MIGRATIONS = [
     ALTER TABLE ai_accounts_new RENAME TO ai_accounts;
     CREATE UNIQUE INDEX one_chosen_ai ON ai_accounts (user_id) WHERE chosen = 1;
     """,
+    # 23: boss difficulty controls the XP multiplier; existing bosses keep the standard medium difficulty.
+    """
+    ALTER TABLE bosses ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'medium'
+        CHECK (difficulty IN ('easy', 'medium', 'hard'));
+    """,
 ]
 
 

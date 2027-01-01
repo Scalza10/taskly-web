@@ -2,8 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Taskly knight</title>
 <style>
-  :root { color-scheme: light; --panel: #f1e5cf; --text: #4a3b2a; --soft: #75624b; --line: #dccbad; --done: #7a5a14; --hp: #a33a33; }
-  :root[data-theme="dark"] { color-scheme: dark; --panel: #1f1d22; --text: #f1e5cf; --soft: #b3a68f; --line: #3a363f; --done: #e2b85c; --hp: #e86f63; }
+  :root { color-scheme: light; --panel: #f1e5cf; --text: #4a3b2a; --soft: #75624b; --line: #dccbad; --done: #7a5a14; --hp: #a33a33; --easy: #26723e; --medium: #886000; --hard: #a42b2b; }
+  :root[data-theme="dark"] { color-scheme: dark; --panel: #1f1d22; --text: #f1e5cf; --soft: #b3a68f; --line: #3a363f; --done: #e2b85c; --hp: #e86f63; --easy: #a4e3b6; --medium: #f0d37a; --hard: #ffaaaa; }
   /* A scrollbar would narrow the card and shorten the height it asks for, and so never leave. */
   :root:not([data-fixed]) { scrollbar-width: none; }
   html, body { margin: 0; background: var(--panel); font-family: system-ui, sans-serif; color: var(--text); }
@@ -53,6 +53,9 @@
   .done .title, .off .title { color: var(--soft); }
   .done .title { text-decoration: line-through; }
   .tag { flex: none; color: var(--soft); font-size: 13px; }
+  .boss-difficulty.easy { color: var(--easy); }
+  .boss-difficulty.medium { color: var(--medium); }
+  .boss-difficulty.hard { color: var(--hard); }
   .boss .skull { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--hp); }
   .hp { flex: none; align-self: center; width: 64px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
   .hp i { display: block; height: 100%; background: var(--hp); }
@@ -321,6 +324,7 @@
     bar.appendChild(left);
     row.appendChild(skull);
     row.appendChild(el("span", "title", boss.title));
+    row.appendChild(el("span", "tag boss-difficulty " + (boss.difficulty || "medium"), boss.difficulty || "medium"));
     row.appendChild(bar);
     row.appendChild(el("span", "tag", boss.hp + "/" + boss.max_hp + " HP"));
     return row;

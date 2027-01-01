@@ -159,7 +159,10 @@ function Words({ recap, beat, picked, busy, error, onPick }: WordsProps) {
             const its = area(boss.area_id);
             return (
               <li key={boss.id} className="recap-boss">
-                <strong>{boss.title}</strong><em>+{boss.xp} XP</em>
+                <strong>{boss.title}
+                  <span className={`difficulty-tag difficulty-${boss.difficulty ?? "medium"}`}>{boss.difficulty ?? "medium"}</span>
+                </strong>
+                <em>+{boss.xp} XP</em>
                 <small>{[its && areaLabel(its), boss.steps ? plural(boss.steps, "step") : ""].filter(Boolean).join(", ")}</small>
               </li>
             );

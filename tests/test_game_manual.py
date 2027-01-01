@@ -139,12 +139,35 @@ def test_a_new_boss_brings_its_task_and_steps(client):
     made = boss(client, area, title="Taxes", list_id=home["id"], steps=steps("Find papers", "Send them"))
     assert made.status_code == 201, made.text
     assert (made.json()["hp"], made.json()["max_hp"]) == (2, 2)
+    assert made.json()["difficulty"] == "medium"
     task = client.get("/api/sync").json()["lists"][0]["tasks"][0]
     assert task["id"] == made.json()["task_id"] and [s["text"] for s in task["checklist"]] == ["Find papers", "Send them"]
     for step in task["checklist"]:
         client.patch(f"/api/tasks/{task['id']}", json={"check": {"id": step["id"], "done": True}})
     after = state(client)
     assert after["bosses"] == [] and [b["title"] for b in after["trophies"]] == ["Taxes"] and after["hero"]["xp"] > 0
+
+
+def test_boss_difficulty_is_settable_and_scales_rounded_xp(client):
+    area, home = new_area(client), new_list(client)
+    started = boss(client, area, title="A hard task", list_id=home["id"], steps=steps("One"),
+                   difficulty="easy")
+    assert started.status_code == 201 and started.json()["difficulty"] == "easy"
+
+    changed = client.patch(f"/api/bosses/{started.json()['task_id']}/difficulty", json={"difficulty": "hard"})
+    assert changed.status_code == 200 and changed.json()["difficulty"] == "hard"
+    task_id = started.json()["task_id"]
+    item_id = client.get("/api/sync").json()["lists"][0]["tasks"][0]["checklist"][0]["id"]
+    assert client.patch(f"/api/tasks/{task_id}", json={"check": {"id": item_id, "done": True}}).status_code == 200
+    assert state(client)["hero"]["xp"] == 38
+
+
+def test_bad_boss_difficulties_are_422(client):
+    area, home = new_area(client), new_list(client)
+    for difficulty in ("trivial", "", 1, True):
+        response = boss(client, area, title="Invalid", list_id=home["id"], steps=steps("One"),
+                        difficulty=difficulty)
+        assert response.status_code == 422
 
 
 def test_a_boss_can_be_started_with_an_optional_time_limit(client):

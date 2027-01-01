@@ -887,6 +887,10 @@ button.clear-done { align-self: flex-start; }
 .verdict-cleared { background: var(--tint-strong); color: var(--on-tint); }
 .verdict-rested, .verdict-done { background: var(--chip-done); }
 .area-tag { max-width: 160px; padding: 1px 8px; overflow: hidden; border-radius: 999px; background: var(--ground); color: var(--soft); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.difficulty-tag { flex: none; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.5; text-transform: capitalize; white-space: nowrap; }
+.difficulty-easy { color: light-dark(#176b38, #a4e3b6); background: light-dark(#e4f3e8, #273a2d); }
+.difficulty-medium { color: light-dark(#805b00, #f0d37a); background: light-dark(#fff2c9, #413719); }
+.difficulty-hard { color: light-dark(#a42b2b, #ffaaaa); background: light-dark(#fbe7e7, #482828); }
 
 /* The day's quests: a tick, the title, and under it the area, the list and any outcome. */
 .quest-rows { display: flex; flex-direction: column; }
@@ -938,6 +942,7 @@ button.clear-done { align-self: flex-start; }
 .progress.xp .progress-fill { background: var(--quest-gold); }
 .progress.hp .progress-count, .progress.xp .progress-count { color: var(--muted); font-size: 12px; }
 .boss-card .action, .encounter-actions .action, .reward .action { margin-left: 0; }
+.boss-card .field { align-self: flex-start; }
 
 /* Trackers: what's logged so far and the goal; +1, with Undo for a few seconds after. */
 .trackers, .rewards { display: flex; flex-direction: column; }
@@ -1599,7 +1604,7 @@ button.bar-pill:hover:not(:disabled) { background: #41364f; }
 @keyframes recap-fill { from { transform: scaleX(0); } }
 .recap-up { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 999px; background: #ffcf70; color: #2a1a06; font-size: 13px; font-weight: 700; }
 .recap-rows .recap-boss { padding: 14px 16px; border-radius: 18px; background: #292135; }
-.recap-boss strong { font-size: 18px; }
+.recap-boss strong { display: flex; align-items: center; gap: 8px; font-size: 18px; }
 .recap-boss small { grid-column: 1 / -1; }
 .recap-beat .recap-total { color: #ffcf70; font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
 .recap-total span { font-size: 0.42em; }

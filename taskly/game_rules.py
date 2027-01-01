@@ -109,8 +109,16 @@ def day_awards(day_id: int, done_areas: list[str | None]) -> list[tuple[str | No
     return awards
 
 
-def boss_xp(steps: int) -> int:
-    return min(BOSS_MAX_XP, BOSS_BASE_XP + BOSS_STEP_XP * steps)
+def boss_xp(steps: int, difficulty: str = "medium") -> int:
+    """The boss's capped base XP, scaled by difficulty and rounded up."""
+    base = min(BOSS_MAX_XP, BOSS_BASE_XP + BOSS_STEP_XP * steps)
+    if difficulty == "easy":
+        return (base + 1) // 2
+    if difficulty == "medium":
+        return base
+    if difficulty == "hard":
+        return (3 * base + 1) // 2
+    raise ValueError("difficulty must be easy, medium or hard")
 
 
 def iso_week(day: str) -> str:

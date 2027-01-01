@@ -69,7 +69,7 @@ reschedule (to a date, which moves the task's due date) or drop. Finish quests w
 usual. XP comes only from closures: a cleared day, a defeated boss, a tracker's weekly target met, an
 encounter done. A finished quest or an ordinary task earns none; bonus quests give no XP.
 On Sundays, or when asked about the week, get_recap tells and shows it. Always pass today, the user's date, to these tools. An area has at most
-one active boss, whose checklist is its HP. Encounters are small offers for the day and carry a link.
+one active boss, whose checklist is its HP and whose difficulty scales XP (easy 0.5x, medium 1x, hard 1.5x, rounded up). Encounters are small offers for the day and carry a link.
 Change the game's settings only after the user approves. Store only quest titles, links and game data
 here; never copy text from the user's private notes.
 Taskly has skills, instructions for running the Quest and for getting unstuck: read_skill reads one. Before a
@@ -695,6 +695,8 @@ def build(settings: Settings) -> MCPServer:
     def start_boss(
         task_id: Annotated[str, Field(description="The task that becomes the boss, from list_tasks.")],
         area: Annotated[str, Field(description="The area's name or id the boss belongs to.")],
+        difficulty: Annotated[Literal["easy", "medium", "hard"] | None, Field(description=(
+            "XP difficulty: easy gives 0.5x, medium 1x, hard 1.5x. Rounded up. Defaults to medium."))] = None,
         steps: Annotated[list[ItemText] | None, Field(max_length=CHECKLIST_MAX, description=(
             "Its steps, one text each, used only when the task has no checklist yet; ignored when it has "
             "one. Each step is a point of the boss's health."))] = None,
@@ -704,9 +706,10 @@ def build(settings: Settings) -> MCPServer:
         retire: Annotated[bool, Field(description="true retires the task's active boss instead of starting one.")] = False,
         today: Annotated[DueDate | None, Field(description=GAME_TODAY_HELP)] = None,
     ) -> dict:
-        """Make a task the area's boss: its checklist is its health, and ticking steps hurts it. An area has
-        one active boss; a repeating or finished task can't be one. Optionally set a time limit in whole hours;
-        if it expires, the boss becomes overdue and its task stays open.
+        """Make a task the area's boss: its checklist is its health, and ticking steps hurts it. Difficulty
+        sets its XP multiplier: easy 0.5x, medium 1x, hard 1.5x, rounded up. An area has one active boss;
+        a repeating or finished task can't be one. Optionally set a time limit in whole hours; if it expires,
+        the boss becomes overdue and its task stays open.
         Returns the boss."""
         user = _user.get()
         with connection() as conn:
@@ -720,7 +723,7 @@ def build(settings: Settings) -> MCPServer:
                     new_steps = _items(steps, [])
                     task = {**task, "checklist": new_steps}  # so the game checks it, before anything is written
                 boss = game.start_boss(conn, user["id"], task, found["id"], game.today_for(conn, user["id"], today),
-                                       time_limit_hours=time_limit_hours)
+                                       time_limit_hours=time_limit_hours, difficulty=difficulty or "medium")
                 if new_steps is not None:
                     if tasks.update_task(conn, task["id"], user["id"], checklist=new_steps) is None:
                         raise ToolError("No such task. Task ids come from list_tasks.")

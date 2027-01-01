@@ -510,7 +510,7 @@ def _defeat_boss(conn: sqlite3.Connection, task: dict) -> None:
                      (steps, now, boss["id"]))
         conn.execute("INSERT OR IGNORE INTO xp_ledger (user_id, area_id, source, source_key, xp, day, hero_class) "
                      "VALUES (?, ?, 'boss', ?, ?, ?, ?)",
-                     (boss["user_id"], boss["area_id"], boss["id"], game_rules.boss_xp(steps),
+                     (boss["user_id"], boss["area_id"], boss["id"], game_rules.boss_xp(steps, boss["difficulty"]),
                       _today_readonly(conn, boss["user_id"]), _class_readonly(conn, boss["user_id"])))
     except (sqlite3.Error, KeyError, TypeError, ValueError):
         pass
@@ -820,7 +820,7 @@ def boss_view(conn: sqlite3.Connection, boss) -> dict:
             max_hp = hp = boss["steps"] or 0
     return {"id": boss["id"], "task_id": boss["task_id"], "title": boss["title"], "area_id": boss["area_id"], "status": boss["status"],
             "hp": hp, "max_hp": max_hp, "started_on": boss["started_on"], "ended_at": boss["ended_at"],
-            "deadline_at": boss["deadline_at"]}
+            "deadline_at": boss["deadline_at"], "difficulty": boss["difficulty"]}
 
 
 def _check_boss_time_limit(time_limit_hours: int | None) -> None:
@@ -828,6 +828,11 @@ def _check_boss_time_limit(time_limit_hours: int | None) -> None:
         isinstance(time_limit_hours, bool) or not isinstance(time_limit_hours, int) or not 1 <= time_limit_hours <= 8760
     ):
         raise GameError("time_limit_hours must be between 1 and 8760")
+
+
+def _check_boss_difficulty(difficulty: str) -> None:
+    if not isinstance(difficulty, str) or difficulty not in ("easy", "medium", "hard"):
+        raise GameError("difficulty must be easy, medium or hard")
 
 
 def _boss_deadline(now: str, time_limit_hours: int | None) -> str | None:
@@ -838,10 +843,11 @@ def _boss_deadline(now: str, time_limit_hours: int | None) -> str | None:
 
 
 def start_boss(conn: sqlite3.Connection, user_id: int, task: dict, area_id: str, today: str,
-               time_limit_hours: int | None = None) -> dict:
+               time_limit_hours: int | None = None, difficulty: str = "medium") -> dict:
     """task is the task dict, found and authorised by the caller."""
     _check_day(today)
     _check_boss_time_limit(time_limit_hours)
+    _check_boss_difficulty(difficulty)
     now = _stamp()
     with conn:
         _fail_expired_bosses(conn, user_id, now)
@@ -864,9 +870,9 @@ def start_boss(conn: sqlite3.Connection, user_id: int, task: dict, area_id: str,
     deadline = _boss_deadline(now, time_limit_hours)
     try:
         with conn:
-            conn.execute("INSERT INTO bosses (id, user_id, area_id, task_id, title, started_on, deadline_at) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                         (boss_id, user_id, area["id"], task["id"], task["title"], today, deadline))
+            conn.execute("INSERT INTO bosses (id, user_id, area_id, task_id, title, started_on, deadline_at, difficulty) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (boss_id, user_id, area["id"], task["id"], task["title"], today, deadline, difficulty))
     except sqlite3.IntegrityError:
         raise GameError(f"{area['name']} already has an active boss") from None
     return boss_view(conn, conn.execute("SELECT * FROM bosses WHERE id = ?", (boss_id,)).fetchone())
@@ -929,6 +935,22 @@ def modify_boss_timer(conn: sqlite3.Connection, user_id: int, task_id: str,
             raise NotFound(f"No active boss for task {task_id!r}")
         conn.execute("UPDATE bosses SET deadline_at = ? WHERE id = ? AND status = 'active'",
                      (_boss_deadline(now, time_limit_hours), boss["id"]))
+    return boss_view(conn, conn.execute("SELECT * FROM bosses WHERE id = ?", (boss["id"],)).fetchone())
+
+
+def modify_boss_difficulty(conn: sqlite3.Connection, user_id: int, task_id: str, difficulty: str) -> dict:
+    """Change the XP multiplier for an active boss."""
+    _check_boss_difficulty(difficulty)
+    now = _stamp()
+    with conn:
+        _fail_expired_bosses(conn, user_id, now)
+    with conn:
+        boss = conn.execute("SELECT * FROM bosses WHERE user_id = ? AND task_id = ? AND status = 'active'",
+                            (user_id, task_id)).fetchone()
+        if boss is None:
+            raise NotFound(f"No active boss for task {task_id!r}")
+        conn.execute("UPDATE bosses SET difficulty = ? WHERE id = ? AND status = 'active'",
+                     (difficulty, boss["id"]))
     return boss_view(conn, conn.execute("SELECT * FROM bosses WHERE id = ?", (boss["id"],)).fetchone())
 
 

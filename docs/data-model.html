@@ -181,7 +181,7 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <p class="lede">What the server keeps in its one SQLite file, how the tables point at each other, and what a phone keeps of it.</p>
   <dl class="facts">
     <div><dt>File</dt><dd><code>/data/taskly.db</code> (<code>~/taskly/data</code> on the VM)</dd></div>
-    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 22</code></dd></div>
+    <div><dt>Schema</dt><dd><code>PRAGMA user_version = 23</code></dd></div>
     <div><dt>Journal</dt><dd><code>journal_mode = WAL</code></dd></div>
     <div><dt>Foreign keys</dt><dd><code>ON</code>, set on every connection</dd></div>
     <div><dt>Times</dt><dd><code>2026-09-28T12:00:00Z</code>: UTC text, set by SQLite</dd></div>
@@ -214,7 +214,8 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
         <button type="button" data-version="19" aria-pressed="false">19 · Quests list</button>
         <button type="button" data-version="20" aria-pressed="false">20 · both ways</button>
         <button type="button" data-version="21" aria-pressed="false">21 · the chat</button>
-        <button type="button" data-version="22" aria-pressed="true">22 · more AIs</button>
+        <button type="button" data-version="22" aria-pressed="false">22 · more AIs</button>
+        <button type="button" data-version="23" aria-pressed="true">23 · boss difficulty</button>
       </div>
     </div>
     <p class="version-note" id="version-note"></p>
@@ -392,14 +393,14 @@ button:focus-visible, .src:focus-visible { outline: 2px solid var(--accent); out
   <textarea id="svg-out" readonly hidden aria-label="The diagram as SVG"></textarea>
 </section>
 
-<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 21, December 2026.</footer>
+<footer class="foot">Drawn from <code>taskly/db.py</code> at schema 23, December 2026.</footer>
 </main>
 
 <script id="model">
 // The schema as data. The page and docs/data-model.svg are both drawn from it.
 // since/until: the schema versions (PRAGMA user_version) a table, column or reference exists in.
 const MODEL = {
-  version: 22,
+  version: 23,
   // From schema 4 the OAuth tables need a band below the others, from schema 12 the Quest tables another, and
   // from schema 17 Google Calendar's a third.
   canvas: { width: 1160, height: 700, tall: { since: 4, height: 1210 }, taller: { since: 12, height: 2600 },
@@ -427,7 +428,8 @@ const MODEL = {
     19: { text: "`lists.kind`: `'quests'` marks a person's own Quests list, where new quests go and whose calendar shows every quest; it can't be renamed or deleted, and an owner has at most one. Every list there was stays ordinary." },
     20: { text: "Google Calendar both ways: `calendar_events.agreed` (what both sides last had, so a change on one side can be told from one on the other) and `calendar_syncs` (where reading each calendar's changes left off). Existing events have no `agreed`: Taskly's fields count as agreed." },
     21: { text: "The chat, on each person's own Claude API key: `ai_accounts` (the key, encrypted with a key kept outside the database, and their choices) and `ai_usage` (what it used each day). Conversations aren't stored. Nothing existing changed." },
-    22: { text: "The current schema. The chat with other AIs: `ai_accounts` has a row per person and provider (`claude`, `gemini`, `openai`, or `local` for a model on their own computer), each with its own key, model and notes choice, and `chosen` marks the one they chat with. The Claude keys there were stay, chosen." },
+    22: { text: "The chat with other AIs: `ai_accounts` has a row per person and provider (`claude`, `gemini`, `openai`, or `local` for a model on their own computer), each with its own key, model and notes choice, and `chosen` marks the one they chat with. The Claude keys there were stay, chosen." },
+    23: { text: "The current schema. `bosses.difficulty` is `easy`, `medium` or `hard` and sets its XP multiplier (0.5×, 1× or 1.5×, rounded up); existing bosses default to medium." },
   },
   tables: [
     {
@@ -688,15 +690,16 @@ const MODEL = {
     {
       id: "bosses", since: 12, x: 444, y: 2200,
       short: "a task with a checklist, as an enemy",
-      about: "A task made into an area's boss: its checklist steps are its health. Finishing the task before an optional deadline defeats it and pays XP by its step count; passing the deadline makes it overdue without closing the task or paying XP. It can be retaken from the Quest tab.",
+      about: "A task made into an area's boss: its checklist steps are its health. Its difficulty scales its XP (easy 0.5×, medium 1×, hard 1.5×, rounded up). Finishing the task before an optional deadline defeats it and pays XP by its step count; passing the deadline makes it overdue without closing the task or paying XP. It can be retaken from the Quest tab.",
       columns: [
         { name: "id", sql: "TEXT PRIMARY KEY", note: "A UUID made by the server." },
         { name: "user_id", sql: "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" },
         { name: "area_id", sql: "TEXT NOT NULL REFERENCES areas(id)" },
         { name: "task_id", sql: "TEXT REFERENCES tasks(id) ON DELETE SET NULL", note: "Deleting the task leaves NULL here; the next `settle` retires the boss." },
         { name: "title", sql: "TEXT NOT NULL" },
+        { name: "difficulty", since: 23, sql: "TEXT NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy', 'medium', 'hard'))", note: "XP multiplier: easy 0.5×, medium 1× or hard 1.5×, rounded up after the base XP cap. Existing bosses are medium." },
         { name: "status", sql: "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'defeated', 'retired', 'failed'))", note: "`failed` is shown as overdue and can be retaken." },
-        { name: "steps", sql: "INTEGER CHECK (steps IS NULL OR steps >= 0)", note: "The checklist's length when it was defeated, which sets the XP (`min(100, 20 + 5 * steps)`)." },
+        { name: "steps", sql: "INTEGER CHECK (steps IS NULL OR steps >= 0)", note: "The checklist's length when it was defeated, which sets the base XP (`min(100, 20 + 5 * steps)`) before the difficulty multiplier." },
         { name: "started_on", sql: "TEXT NOT NULL CHECK (date(started_on) IS started_on)" },
         { name: "ended_at", sql: "TEXT", note: "Set exactly when the boss is no longer active." },
         { name: "deadline_at", sql: "TEXT", note: "Optional UTC deadline, set from the requested whole-hour time limit when the boss starts; NULL for untimed bosses. Existing bosses have none." },
@@ -704,6 +707,7 @@ const MODEL = {
       indexes: [{ name: "bosses_one_active", on: "user_id, area_id, active only, unique" }, { name: "bosses_task_id", on: "task_id" }],
       rules: [
         "An area has at most one active boss. A repeating or finished task can't be one, and it needs a checklist.",
+        "Easy pays half the base XP, medium pays the base, and hard pays one and a half times the base; fractional XP rounds up.",
         "When a deadline passes the boss becomes overdue; the task remains open and no boss XP is paid. Completing the task at or after the deadline also makes it overdue. Retaking reactivates the same boss and starts any new time limit from then; if its task was complete, retaking resets its checklist.",
         "An active timer can be reset to a new number of hours from now or cleared; an overdue boss must be retaken before its timer can be changed.",
       ],

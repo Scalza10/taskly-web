@@ -266,24 +266,68 @@
  ],
  "boss_xp": [
   {
-   "name": "0",
-   "in": 0,
+   "name": "easy, 0 steps",
+   "in": {
+    "steps": 0,
+    "difficulty": "easy"
+   },
+   "out": 10
+  },
+  {
+   "name": "medium, 0 steps",
+   "in": {
+    "steps": 0,
+    "difficulty": "medium"
+   },
    "out": 20
   },
   {
-   "name": "3",
-   "in": 3,
+   "name": "hard, 0 steps",
+   "in": {
+    "steps": 0,
+    "difficulty": "hard"
+   },
+   "out": 30
+  },
+  {
+   "name": "easy rounds up",
+   "in": {
+    "steps": 1,
+    "difficulty": "easy"
+   },
+   "out": 13
+  },
+  {
+   "name": "hard rounds up",
+   "in": {
+    "steps": 1,
+    "difficulty": "hard"
+   },
+   "out": 38
+  },
+  {
+   "name": "medium, 3 steps",
+   "in": {
+    "steps": 3,
+    "difficulty": "medium"
+   },
    "out": 35
   },
   {
-   "name": "16",
-   "in": 16,
+   "name": "medium cap",
+   "in": {
+    "steps": 16,
+    "difficulty": "medium"
+   },
    "out": 100
   },
   {
-   "name": "50",
-   "in": 50,
-   "out": 100
+   "name": "hard scales past base cap",
+   "in": {
+    "steps": 16,
+    "difficulty": "hard"
+   },
+   "out": 150
   }
  ],
  "iso_week": [

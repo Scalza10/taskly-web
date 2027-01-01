@@ -103,6 +103,7 @@ class BossBody(BaseModel):
     list_id: UUID | None = None
     steps: Checklist = []
     time_limit_hours: Annotated[StrictInt, Field(ge=1, le=8760)] | None = None
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
 
 
 class RetakeBossBody(BaseModel):
@@ -111,6 +112,10 @@ class RetakeBossBody(BaseModel):
 
 class BossTimerBody(BaseModel):
     time_limit_hours: Annotated[StrictInt, Field(ge=1, le=8760)] | None
+
+
+class BossDifficultyBody(BaseModel):
+    difficulty: Literal["easy", "medium", "hard"]
 
 
 class EncounterBody(BaseModel):
@@ -273,7 +278,7 @@ def start_boss(body: BossBody, user: CurrentUser, conn: Conn) -> dict:
                 raise HTTPException(status_code=404, detail="No such list") from None
             made = task["id"]
         boss = game.start_boss(conn, user["id"], {**task, "checklist": new_steps or task["checklist"]}, str(body.area_id), today,
-                               time_limit_hours=body.time_limit_hours)
+                               time_limit_hours=body.time_limit_hours, difficulty=body.difficulty)
     except (game.GameError, game.NotFound, game.Conflict) as error:
         if made:
             tasks.delete_task(conn, made)
@@ -307,6 +312,14 @@ def change_boss_timer(task_id: UUID, body: BossTimerBody, user: CurrentUser, con
     """Set the active boss's remaining time from now; null removes the timer."""
     try:
         return game.modify_boss_timer(conn, user["id"], str(task_id), body.time_limit_hours)
+    except (game.GameError, game.NotFound, game.Conflict) as error:
+        raise _refuse(error) from None
+
+
+@router.patch("/api/bosses/{task_id}/difficulty")
+def change_boss_difficulty(task_id: UUID, body: BossDifficultyBody, user: CurrentUser, conn: Conn) -> dict:
+    try:
+        return game.modify_boss_difficulty(conn, user["id"], str(task_id), body.difficulty)
     except (game.GameError, game.NotFound, game.Conflict) as error:
         raise _refuse(error) from None
 

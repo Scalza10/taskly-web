@@ -80,7 +80,8 @@ def test_a_boss_that_fell_and_not_one_that_got_away(conn, uid, home):
             conn.execute("INSERT INTO bosses (id, user_id, area_id, title, status, steps, started_on, ended_at) "
                          "VALUES (?, ?, ?, ?, ?, 4, '2026-12-14', '2026-12-17T01:00:00Z')", (id, uid, where, f"The {id}", status))
         conn.execute("INSERT INTO xp_ledger (user_id, area_id, source, source_key, xp, day) VALUES (?, ?, 'boss', 'won', 40, '2026-12-16')", (uid, area))
-    assert [(b["title"], b["steps"], b["xp"], b["day"]) for b in recap.recap(conn, uid, SUN)["bosses"]] == [("The won", 4, 40, "2026-12-16")]
+    assert [(b["title"], b["steps"], b["difficulty"], b["xp"], b["day"])
+            for b in recap.recap(conn, uid, SUN)["bosses"]] == [("The won", 4, "medium", 40, "2026-12-16")]
 
 
 def test_only_the_trackers_used_that_week(conn, uid):

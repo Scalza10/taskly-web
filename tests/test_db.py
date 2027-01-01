@@ -54,6 +54,18 @@ def migrate_to(path, version, monkeypatch):
         db.migrate(path)
 
 
+def test_migration_23_keeps_existing_bosses_at_medium(tmp_path, monkeypatch):
+    path = str(tmp_path / "taskly.db")
+    migrate_to(path, 22, monkeypatch)
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(
+            "INSERT INTO bosses (id, user_id, area_id, title, started_on) VALUES ('old', 1, 'old-area', 'Old', '2026-12-10')")
+    migrate_to(path, 23, monkeypatch)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT difficulty FROM bosses WHERE id = 'old'").fetchone() == ("medium",)
+
+
 def test_migration_2_keeps_todos_and_adds_accounts(tmp_path, monkeypatch):
     path = str(tmp_path / "taskly.db")
     migrate_to(path, 1, monkeypatch)
@@ -524,7 +536,7 @@ def test_migration_21_keeps_everything_and_goes_with_the_account(tmp_path, monke
     migrate_to(path, 20, monkeypatch)
     with sqlite3.connect(path) as conn:
         conn.execute("INSERT INTO users (username, password_hash) VALUES ('maria', 'x')")
-    assert db.migrate(path) == len(db.MIGRATIONS) == 22
+    assert db.migrate(path) == len(db.MIGRATIONS) == 23
     with closing(db.connect(path)) as conn, conn:
         conn.execute("INSERT INTO ai_accounts (user_id, provider, sealed_key, hint, model) VALUES (1, 'claude', 's', '1234', 'm')")
         conn.execute("INSERT INTO ai_usage (user_id, day) VALUES (1, '2026-12-23')")

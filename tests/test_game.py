@@ -596,6 +596,18 @@ def test_one_active_boss_per_area(conn, uid):
         game.retire_boss(conn, uid, a["id"])
 
 
+@pytest.mark.parametrize(("difficulty", "expected"), [("easy", 13), ("medium", 25), ("hard", 38)])
+def test_boss_difficulty_scales_the_xp_award(conn, uid, difficulty, expected):
+    game.set_area(conn, uid, "Work")
+    task = _boss_task(conn, uid, steps=1)
+    boss = game.start_boss(conn, uid, task, "Work", D, difficulty=difficulty)
+
+    tasks.update_task(conn, task["id"], uid, status="done")
+
+    assert conn.execute("SELECT xp FROM xp_ledger WHERE source = 'boss' AND source_key = ?",
+                        (boss["id"],)).fetchone()["xp"] == expected
+
+
 def test_a_timed_boss_fails_on_expiry_and_does_not_award_xp(conn, uid, monkeypatch):
     game.set_area(conn, uid, "Work")
     task = _boss_task(conn, uid, "Timed", steps=2)

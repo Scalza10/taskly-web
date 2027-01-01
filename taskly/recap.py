@@ -82,7 +82,8 @@ def _areas(conn: sqlite3.Connection, user_id: int, start: str, end: str) -> list
 def _bosses(conn: sqlite3.Connection, user_id: int, start: str, end: str) -> list[dict]:
     """The bosses that fell, on the day they paid. One that got away isn't told."""
     return [dict(r) for r in conn.execute(
-        """SELECT b.id, b.title, b.area_id, b.steps, l.xp, l.day FROM xp_ledger l JOIN bosses b ON b.id = l.source_key
+        """SELECT b.id, b.title, b.area_id, b.steps, b.difficulty, l.xp, l.day
+           FROM xp_ledger l JOIN bosses b ON b.id = l.source_key
            WHERE l.user_id = ? AND l.source = 'boss' AND l.day BETWEEN ? AND ? ORDER BY l.id""", (user_id, start, end))]
 
 

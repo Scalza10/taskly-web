@@ -9,6 +9,7 @@ import { bossChoices, freeAreas } from "./questEdit";
 import { areaLabel, Field, FormActions, listOptions, Select, TaskChoices } from "./QuestFields";
 import { DraftSteps } from "./TaskChecklist";
 import { useGameCall } from "./useGameCall";
+import { BOSS_DIFFICULTIES, isBossDifficulty, type BossDifficulty } from "./gameRules";
 
 type Props = { game: Game; lists: TaskList[]; onClose: () => void };
 
@@ -20,6 +21,7 @@ export function BossForm({ game, lists, onClose }: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const [steps, setSteps] = useState<DraftStep[]>([]);
   const [timeLimitHours, setTimeLimitHours] = useState("");
+  const [difficulty, setDifficulty] = useState<BossDifficulty>("medium");
   const server = useGameCall();
   const list = pickList(lists, picked, savedList());
   const areaId = areas.some((a) => a.id === area) ? area : (areas[0]?.id ?? "");
@@ -43,7 +45,7 @@ export function BossForm({ game, lists, onClose }: Props) {
   async function start() {
     const what = task ? { task_id: task.id } : { title: title.trim(), list_id: list };
     const timeLimit = parsedTimeLimit === null ? {} : { time_limit_hours: parsedTimeLimit };
-    if (await server.call("POST", "/api/bosses", { ...what, area_id: areaId, today: game.today, steps, ...timeLimit })) onClose();
+    if (await server.call("POST", "/api/bosses", { ...what, area_id: areaId, today: game.today, steps, difficulty, ...timeLimit })) onClose();
   }
 
   return (
@@ -61,12 +63,15 @@ export function BossForm({ game, lists, onClose }: Props) {
       <div className="fields">
         <Field label="Area"><Select value={areaId} options={areas.map((a) => [a.id, areaLabel(a)])} onChange={setArea} /></Field>
         {!task && lists.length > 1 && list && <Field label="List"><Select value={list} options={listOptions(lists)} onChange={setPicked} /></Field>}
+        <Field label="Difficulty"><Select value={difficulty} options={BOSS_DIFFICULTIES}
+          onChange={(value) => { if (isBossDifficulty(value)) setDifficulty(value); }} /></Field>
       </div>
       {!task && lists.length === 0 && <p className="hint">A boss is a task on a list: make a list on the List screen first.</p>}
       <Field label="Time limit (hours, optional)">
         <input type="number" min={1} max={8760} step={1} inputMode="numeric" value={timeLimitHours}
                onChange={(e) => setTimeLimitHours(e.target.value)} />
       </Field>
+      <p className="hint">Difficulty changes boss XP: easy 0.5×, medium 1×, hard 1.5× (rounded up).</p>
       <p className="hint">If time runs out, the boss becomes overdue. Retake it to keep going.</p>
       {own > 0 ? (
         <p className="hint">Its checklist is its health: {own} {own === 1 ? "step" : "steps"}.</p>
